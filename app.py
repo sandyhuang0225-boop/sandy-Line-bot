@@ -178,9 +178,53 @@ def is_expense_due(status_str):
     s = str(status_str).strip()
     return s.upper() in ["XX", "Xx", "xx"] or "❌" in s
 
+def now_tw():
+    """統一回傳台灣時間 (UTC+8)，避免 Render 主機 UTC 時差造成跨日/跨月誤判"""
+    return datetime.utcnow() + timedelta(hours=8)
+
 def next_rent_month(current_month: int) -> str:
     """【修改五】租金收的是下個月，查詢時用 current_month+1（跨年 12→1）"""
     return str(1 if current_month == 12 else current_month + 1)
+
+def next_rent_year_month(today_dt=None):
+    """回傳下期預收租金之 (年份, 月份)，跨年 2026/12 → (2027, 1)"""
+    dt = today_dt or now_tw()
+    if dt.month == 12:
+        return dt.year + 1, 1
+    return dt.year, dt.month + 1
+
+def get_rent_worksheet(year=None):
+    """依年份智慧路由至對應之收租追蹤分頁：2026→收租追蹤，2027+→2027_收租追蹤 (保留2026不覆蓋)"""
+    y = int(year) if year else now_tw().year
+    if y <= 2026:
+        return get_worksheet_safely(["收租追蹤", "2026_收租追蹤"])
+    return get_worksheet_safely([f"{y}_收租追蹤", "收租追蹤"])
+
+def get_expense_worksheet(year=None):
+    """依年份智慧路由至對應之支出追蹤分頁：2026→支出追蹤，2027+→2027_支出追蹤"""
+    y = int(year) if year else now_tw().year
+    if y <= 2026:
+        return get_worksheet_safely(["支出追蹤", "2026_支出追蹤"])
+    return get_worksheet_safely([f"{y}_支出追蹤", "支出追蹤"])
+
+def parse_year_month_token(token: str, default_year: int = None):
+    """解析 '2026-12'、'2027-1' 或舊格式 '12'，回傳 (year, month_str)"""
+    dt = now_tw()
+    def_y = default_year or dt.year
+    t = str(token or "").strip()
+    m_ym = re.match(r'^(20\d{2})[-/](\d{1,2})$', t)
+    if m_ym:
+        return int(m_ym.group(1)), str(int(m_ym.group(2)))
+    m_only = re.search(r'(\d{1,2})', t)
+    if m_only:
+        m_int = int(m_only.group(1))
+        # 12月查1月自動歸為隔年 (2027)，1月查12月歸為前一年
+        if dt.month == 12 and m_int == 1 and default_year is None:
+            return dt.year + 1, "1"
+        if dt.month == 1 and m_int == 12 and default_year is None:
+            return dt.year - 1, "12"
+        return def_y, str(m_int)
+    return def_y, str(dt.month)
 
 def parse_target_month(text: str, default_month: str) -> str:
     """從使用者文字中解析目標月份，支援國字 (如十月) 與阿拉伯數字 (如 10月)"""
@@ -197,6 +241,109 @@ def parse_target_month(text: str, default_month: str) -> str:
         if f"{m}月" in text or f"{m} 月" in text:
             return str(m)
     return str(default_month)
+
+def parse_target_year_month(text: str, default_year: int, default_month: int):
+    """解析訊息中的 (年份, 月份)，例如 '查 2027年1月租金'、'查 12月租金'、'查 1月租金'"""
+    dt = now_tw()
+    m_full = re.search(r'(20\d{2})\s*年?\s*(\d{1,2})\s*月', text or "")
+    if m_full:
+        return int(m_full.group(1)), str(int(m_full.group(2)))
+    # 若有指定月份但無年份
+    parsed_m = parse_target_month(text or "", "")
+    if parsed_m:
+        m_int = int(parsed_m)
+        if dt.month == 12 and m_int == 1:
+            return dt.year + 1, "1"
+        if dt.month == 1 and m_int == 12:
+            return dt.year - 1, "12"
+        return dt.year, str(m_int)
+    return int(default_year), str(default_month)
+
+def scan_overdue_rents(today_dt=None, props=None):
+    """
+    🌟 全面掃描所有已超過繳租日卻尚未收訖的租金（跨月、跨年絕不遺漏！）🌟
+    邏輯：
+    - 某期租金 (rent_year, rent_month) 的繳租截止日在「前一個月」的 due_day
+      例如：2026年12月租金的繳租截止日為 2026/11/due_day（31號自動視為 11/30）
+           2027年1月租金的繳租截止日為 2026/12/due_day
+    - 凡是 today > due_date 且試算表尚未標記 ✔，即列入逾期清單並計算逾期天數！
+    - 掃描範圍：從 2026年11月起（或今年起）一路檢查到下期預收月，確保跨月跨年 100% 追蹤。
+    """
+    dt = today_dt or now_tw()
+    today_date = dt.date()
+    prop_list = props if props is not None else load_properties()
+    prop_map = {p['room_no']: p for p in prop_list}
+
+    # 建立要檢查的 (rent_year, rent_month) 清單：涵蓋近 3 個月 + 下期預收月（至少涵蓋當月與上月）
+    next_y, next_m = next_rent_year_month(dt)
+    months_to_check = []
+    # 往回推 3 個月（例如 2026/12 → 檢查 2026/10, 2026/11, 2026/12, 2027/1）
+    cy, cm = dt.year, dt.month
+    for offset in range(-2, 2):
+        total_m = cy * 12 + (cm - 1) + offset
+        ry, rm = divmod(total_m, 12)
+        rm += 1
+        if (ry, rm) not in months_to_check:
+            months_to_check.append((ry, rm))
+    if (next_y, next_m) not in months_to_check:
+        months_to_check.append((next_y, next_m))
+
+    # 依年份批次讀取分頁，減少 Google Sheet API 呼叫次數
+    sheet_cache = {}
+    overdue_items = []
+
+    for (ry, rm) in months_to_check:
+        if ry not in sheet_cache:
+            ws = get_rent_worksheet(ry)
+            sheet_cache[ry] = ws.get_all_values() if ws else []
+        rent_rows = sheet_cache[ry]
+        if not rent_rows or len(rent_rows) <= 1:
+            continue
+
+        status_col_idx, _ = get_rent_sheet_columns(str(rm))
+        cell_idx = status_col_idx - 1
+
+        # 該期租金的應繳月 = 前一個月
+        pay_y = ry - 1 if rm == 1 else ry
+        pay_m = 12 if rm == 1 else rm - 1
+        max_pay_day = calendar.monthrange(pay_y, pay_m)[1]
+
+        for row in rent_rows[1:]:
+            room = row[1].strip() if len(row) > 1 else ""
+            prop = prop_map.get(room)
+            if not prop or prop['total_rent'] <= 0:
+                continue
+            # B1-02 陳又慈為年繳制（每年12/31繳次年），平常月份不列月度逾期
+            if 'B1-02' in room or '陳又慈' in prop.get('tenant', ''):
+                continue
+            # B1-03 周大哥為季繳制（每季首月 1 號繳：1/1、4/1、7/1、10/1），非前一個月 1 號
+            if 'B1-03' in room or '周大哥' in prop.get('tenant', ''):
+                if rm not in [1, 4, 7, 10]:
+                    continue
+                due_date = datetime(ry, rm, 1).date()
+            else:
+                due_d = min(prop['due_day'], max_pay_day)
+                due_date = datetime(pay_y, pay_m, due_d).date()
+
+            if today_date > due_date:
+                cell_status = row[cell_idx].strip() if len(row) > cell_idx else ""
+                if not is_paid(cell_status):
+                    amt, amt_str, note_str, _ = get_rent_for_month(prop, str(rm))
+                    overdue_items.append({
+                        'year': ry,
+                        'month': str(rm),
+                        'ym_key': f"{ry}-{rm}",
+                        'prop': prop,
+                        'amt': amt,
+                        'amt_str': amt_str,
+                        'note_str': note_str,
+                        'due_date': due_date,
+                        'days_overdue': (today_date - due_date).days,
+                    })
+
+    # 依逾期天數由久到近排序
+    overdue_items.sort(key=lambda x: (-x['days_overdue'], x['prop']['room_no']))
+    return overdue_items
 
 def get_rent_sheet_columns(month_str):
     """收租追蹤：(狀態欄, 實收金額欄) 1-indexed"""
@@ -230,6 +377,7 @@ def load_properties():
             due_nums       = re.findall(r'\d+', due_day_str)
             due_day        = int(due_nums[0]) if due_nums else 31
 
+            enable_notify = "Y"
             # Sandy 親自校正之物業繳款週期與繳租日規則：
             # 1. 楊芸錚（A109）：每月 10 號（從 11/10 開始繳租）
             if 'A109' in room_no or '楊芸錚' in tenant_name:
@@ -256,9 +404,10 @@ def load_properties():
                 enable_notify = val_notify
 
             # 計算當月實質截止日：31 號或超過當月天數者，動態視為該月最後一天（28/29/30/31號）
-            now_t = datetime.now()
+            now_t = now_tw()
             max_day_this_month = calendar.monthrange(now_t.year, now_t.month)[1]
             effective_due_day = min(due_day, max_day_this_month) if due_day >= 28 else due_day
+            prop_note = r[17].strip() if len(r) > 17 else ""
 
             if addr or room_no:
                 properties.append({
@@ -275,6 +424,7 @@ def load_properties():
                     'effective_due_day': effective_due_day,
                     'due_desc':          "月底" if due_day >= 31 else f"{due_day}號",
                     'contract_end':      contract_end,
+                    'note':              prop_note,
                     'line_id':           tenant_line_id,
                     'enable_notify':     enable_notify,
                 })
@@ -284,36 +434,44 @@ def load_properties():
 
 def get_rent_for_month(prop, month_str):
     """
-    根據月份動態計算應收租金金額、明細與說明：
-    1. A102 裕誠路（傅瑜）：
-       - 偶數月（如 10月、12月）: 29,931 元（含雙月代收管理費 1,931 元）
-       - 奇數月（如 11月、1月）: 28,000 元（純租金）
-    2. B1-03 車位（周大哥）：
-       - 季繳（1、4、7、10月）: 5,400 元（含當季 3 個月）
-    3. 其他一般物件：
-       - 依據房客總表定額
+    根據月份與《房客總表》動態計算應收租金金額、明細與說明（全面支援 2027/2028+ 續約漲租）：
+    1. A102 裕誠路：
+       - 若《房客總表》仍為舊約平均 28,966（或 28,000）：奇數月 28,000、偶數月 29,931（含雙月代收管理費 1,931）
+       - 一旦續約更新《房客總表》F欄月租（如改為 30,000）：
+         * 若備註含「固定」或「含管」，每月直接收取該新月租
+         * 否則自動套用「奇數月 = 新月租、偶數月 = 新月租 + 1,931」
+    2. B1-03 車位（周大哥）：季繳 = 房客總表月租 × 3（預設 1,800 × 3 = 5,400）
+    3. 其他一般物件：直接讀取《房客總表》最新月租，改表即刻生效！
     回傳: (amount_int, amount_str, note_str, mgmt_fee)
     """
     try:
         m = int(month_str)
-    except:
-        m = datetime.now().month
+    except Exception:
+        m = now_tw().month
 
     room = prop.get('room_no', '').strip()
     tenant = prop.get('tenant', '').strip()
+    base_total = prop.get('total_rent', 0)
+    prop_note = prop.get('note', '')
 
-    # 1. A102 裕誠路（傅瑜）
+    # 1. A102 裕誠路（支援 2027/2 月續約調漲後自動連動房客總表）
     if 'A102' in room or '傅瑜' in tenant:
+        if any(k in prop_note for k in ['固定', '含管', '每月固定']):
+            return base_total, f"{base_total:,}", "固定月租（含管理費）", 0
+        # 舊合約 F欄為均價 28,966（對應奇數月 28,000 / 偶數月 29,931）
+        odd_rent = 28000 if base_total in (0, 28966, 28000) else base_total
+        bimonthly_mgmt = 1931
         if m % 2 == 0:
-            amt = 29931
-            return amt, "29,931", "含雙月代收管理費 1,931 元", 1931
+            amt = odd_rent + bimonthly_mgmt
+            return amt, f"{amt:,}", f"含雙月代收管理費 {bimonthly_mgmt:,} 元", bimonthly_mgmt
         else:
-            amt = 28000
-            return amt, "28,000", "純租金", 0
+            amt = odd_rent
+            return amt, f"{amt:,}", "純租金", 0
 
-    # 2. B1-03 車位（周大哥）
+    # 2. B1-03 車位（周大哥：季繳 3 個月）
     if 'B1-03' in room or '周大哥' in tenant:
-        amt = 5400
+        monthly_parking = base_total if base_total > 0 else 1800
+        amt = monthly_parking * 3
         if m in [1, 2, 3]:
             q_name = "Q1（1~3月）"
         elif m in [4, 5, 6]:
@@ -322,10 +480,10 @@ def get_rent_for_month(prop, month_str):
             q_name = "Q3（7~9月）"
         else:
             q_name = "Q4（10~12月）"
-        return amt, "5,400", f"每季繳納（含 {q_name} 3個月，每月1,800元）", 0
+        return amt, f"{amt:,}", f"每季繳納（含 {q_name} 3個月，每月{monthly_parking:,}元）", 0
 
     # 3. 其他一般物件
-    amt = prop.get('total_rent', 0)
+    amt = base_total
     mgmt = prop.get('mgmt_fee', 0)
     return amt, f"{amt:,}", "", mgmt
 
@@ -973,24 +1131,61 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
     mode_desc = "🛡️ 安全測試模式（卡片只發給自己）" if is_test else "🚀 正式上線模式（卡片發給租客/關係人）"
     mode_color = "#ffc107" if is_test else "#198754"
 
-    # 動態掃描過往月份是否有任何「漏繳/未繳」的管理費或貸款（歷史欠費偵測）
+    dt_tw = now_tw()
+    rent_y, next_m_int = next_rent_year_month(dt_tw)
+    rent_m_str = str(rent_m) if rent_m else str(next_m_int)
+    # 跨年標註：12 月預收下期自動標示為 2027年1月
+    rent_label = f"{rent_y}年{rent_m_str}月"
+
+    menu_contents = []
+
+    # 1. 🌟 動態掃描所有「已逾期未收租金」的房間（比照管理費，只要沒收到就置頂紅框提醒！）🌟
+    try:
+        overdue_rents = scan_overdue_rents(dt_tw)
+        if overdue_rents:
+            rent_tags = [
+                f"{it['year']}/{it['month']}月 {it['prop']['room_no']} {it['prop']['tenant']}（逾{it['days_overdue']}天）"
+                for it in overdue_rents[:4]
+            ]
+            rent_alert_str = "、".join(rent_tags)
+            if len(overdue_rents) > 4:
+                rent_alert_str += f" 等共 {len(overdue_rents)} 筆"
+            first_ov = overdue_rents[0]
+            menu_contents.append(
+                BoxComponent(
+                    layout='vertical', background_color='#fff1f2', border_color='#e11d48', border_width='1.5px',
+                    padding_all='md', corner_radius='md', margin='sm', contents=[
+                        TextComponent(text=f"🚨 【未收租金提醒（共 {len(overdue_rents)} 筆逾期）】", weight='bold', size='xs', color='#9f1239'),
+                        TextComponent(text=f"尚未收訖：{rent_alert_str}", size='xxs', color='#be123c', margin='xs', wrap=True),
+                        ButtonComponent(
+                            action=MessageAction(
+                                label=f"👉 立即處理 {first_ov['month']}月未收租金",
+                                text=f"查 {first_ov['year']}年{first_ov['month']}月租金"
+                            ),
+                            style='primary', color='#e11d48', height='sm', margin='sm'
+                        )
+                    ]
+                )
+            )
+    except Exception as e_ov:
+        print(f"掃描逾期租金錯誤: {e_ov}")
+
+    # 2. 動態掃描過往月份是否有任何「漏繳/未繳」的管理費或貸款（歷史欠費偵測）
     overdue_alerts = []
-    sh_e = get_worksheet("支出追蹤")
+    sh_e = get_expense_worksheet(dt_tw.year)
     if sh_e:
         try:
             exp_rows = sh_e.get_all_values()
-            # 檢查 1 月至上個月份（例如目前 11 月，檢查 1~10 月）
+            # 檢查 1 月至上個月份（例如目前 12 月，檢查 1~11 月）
             for m in range(1, int(current_m)):
                 s_col_idx, _ = get_expense_sheet_columns(str(m), "管理費")
                 l_col_idx, _ = get_expense_sheet_columns(str(m), "貸款")
                 for r in exp_rows[1:]:
                     room = r[1].strip() if len(r) > 1 else ""
-                    # 管理費
                     c_idx = s_col_idx - 1
                     c_st = r[c_idx].strip() if len(r) > c_idx else ""
                     if is_expense_due(c_st):
                         overdue_alerts.append(f"{m}月 {room} 管理費")
-                    # 貸款
                     lc_idx = l_col_idx - 1
                     lc_st = r[lc_idx].strip() if len(r) > lc_idx else ""
                     if is_expense_due(lc_st):
@@ -998,9 +1193,7 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
         except Exception as e:
             print(f"掃描過往支出欠款錯誤: {e}")
 
-    menu_contents = []
-
-    # 若有過往漏繳項目，在最上方插入醒目紅框警示！
+    # 若有過往漏繳支出項目，插入醒目紅框警示！
     if overdue_alerts:
         alert_str = "、".join(overdue_alerts[:3])
         if len(overdue_alerts) > 3:
@@ -1009,7 +1202,7 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
             BoxComponent(
                 layout='vertical', background_color='#fee2e2', border_color='#f87171', border_width='1.5px',
                 padding_all='md', corner_radius='md', margin='sm', contents=[
-                    TextComponent(text="🚨 【注意！有過往未繳款項】", weight='bold', size='xs', color='#991b1b'),
+                    TextComponent(text="🚨 【注意！有過往未繳管理費/貸款】", weight='bold', size='xs', color='#991b1b'),
                     TextComponent(text=f"偵測到：{alert_str} 尚未標記繳納！", size='xxs', color='#b91c1c', margin='xs', wrap=True),
                     ButtonComponent(
                         action=MessageAction(label=f"👉 立即查看 {overdue_alerts[0].split('月')[0]}月未繳", text=f"查 {overdue_alerts[0].split('月')[0]}月管理費"),
@@ -1022,14 +1215,13 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
     menu_contents.extend([
         TextComponent(text="請選擇欲執行的管理功能：", size='xs', color='#666666', margin='sm'),
         ButtonComponent(action=MessageAction(label="🤝 裕誠路合夥人月結算清單", text="裕誠路結算"), style='primary', color='#0284c7', height='sm'),
-        ButtonComponent(action=MessageAction(label=f"💰 查詢 {rent_m}月租金未繳", text=f"查 {rent_m}月租金"), style='primary', color='#0d6efd', height='sm'),
-        ButtonComponent(action=MessageAction(label=f"🏢 查詢 {current_m}月管理費", text=f"查 {current_m}月管理費"), style='primary', color='#198754', height='sm'),
-        ButtonComponent(action=MessageAction(label=f"🏦 查詢 {current_m}月貸款", text=f"查 {current_m}月貸款"), style='primary', color='#6f42c1', height='sm'),
+        ButtonComponent(action=MessageAction(label=f"💰 查詢 {rent_label}租金未繳", text=f"查 {rent_label}租金"), style='primary', color='#0d6efd', height='sm'),
+        ButtonComponent(action=MessageAction(label=f"🏢 查詢 {dt_tw.year}年{current_m}月管理費", text=f"查 {dt_tw.year}年{current_m}月管理費"), style='primary', color='#198754', height='sm'),
+        ButtonComponent(action=MessageAction(label=f"🏦 查詢 {dt_tw.year}年{current_m}月貸款", text=f"查 {dt_tw.year}年{current_m}月貸款"), style='primary', color='#6f42c1', height='sm'),
         ButtonComponent(action=URIAction(label="⚡ 明華路水電分帳計算器", uri="https://sandy-line-bot.onrender.com/utility_calc"), style='primary', color='#fd7e14', height='sm'),
         ButtonComponent(action=URIAction(label="👑 總裁財務與資產月報", uri="https://sandy-line-bot.onrender.com/executive_report?key=sandy0225"), style='primary', color='#212529', height='sm'),
         ButtonComponent(action=MessageAction(label="🚄 總裁高鐵差旅秘書", text="高鐵"), style='primary', color='#ea580c', height='sm'),
         ButtonComponent(action=MessageAction(label="⏳ 查即將到期合約（約3個月/年底）", text="查即將到期合約"), style='secondary', height='sm'),
-        ButtonComponent(action=MessageAction(label="🔄 2027 年度一鍵開局與歷史封存", text="2027開局確認"), style='secondary', height='sm'),
         ButtonComponent(action=MessageAction(label="🔄 切換測試/正式模式", text="切換模式"), style='secondary', height='sm'),
     ])
 
@@ -1289,18 +1481,28 @@ def create_expiring_contracts_flex(expiring_list):
         )
     )
 
-# ── 管理者未繳租金輪播卡 ──
-def create_rent_carousel(month_str, unpaid_items):
+# ── 管理者未繳租金輪播卡（支援跨年度 + 前期逾期紅框優先置頂提醒）──
+def create_rent_carousel(month_str, unpaid_items, year=None, overdue_prior_items=None):
+    target_year = int(year) if year else now_tw().year
     bubbles = []
-    for item in unpaid_items:
-        amt, amt_str, note_str, mgmt_fee_val = get_rent_for_month(item, month_str)
-        due_text = "每月月底繳" if item.get('due_day', 31) >= 31 else f"每月 {item.get('due_day')} 號"
-        if 'B1-02' in item.get('room_no', '') or '陳又慈' in item.get('tenant', ''):
+
+    def _build_rent_bubble(prop, y, m_str, is_overdue=False, days_overdue=0):
+        amt, amt_str, note_str, mgmt_fee_val = get_rent_for_month(prop, m_str)
+        due_text = "每月月底繳" if prop.get('due_day', 31) >= 31 else f"每月 {prop.get('due_day')} 號"
+        if 'B1-02' in prop.get('room_no', '') or '陳又慈' in prop.get('tenant', ''):
             due_text = "年繳（每年12/31繳）"
-        elif 'B1-03' in item.get('room_no', '') or '周大哥' in item.get('tenant', ''):
+        elif 'B1-03' in prop.get('room_no', '') or '周大哥' in prop.get('tenant', ''):
             due_text = "季繳（每季月初1號繳）"
 
+        ym_token = f"{y}-{m_str}"
+        header_bg = "#dc2626" if is_overdue else "#0d6efd"
+        header_title = (
+            f"🚨 {y}年{m_str}月 逾期未收（已逾 {days_overdue} 天）"
+            if is_overdue else f"📅 {y}年{m_str}月 應收租金"
+        )
+
         info_rows = [
+            create_row("租金期別", f"{y}年 {m_str}月", color=header_bg, weight='bold'),
             create_row("應收總額", f"{amt_str} 元", color='#dc3545', weight='bold'),
             create_row("繳租日",   due_text, color='#0d6efd', weight='bold'),
         ]
@@ -1309,27 +1511,54 @@ def create_rent_carousel(month_str, unpaid_items):
         elif mgmt_fee_val > 0:
             info_rows.append(create_row("代收管理費", f"{mgmt_fee_val:,} 元", color='#666666'))
 
-        bubble = BubbleContainer(
-            body=BoxComponent(layout='vertical', padding_all='lg', contents=[
-                BoxComponent(layout='baseline', contents=[
-                    TextComponent(text=item['room_no'], weight='bold', size='md', color='#0d6efd', flex=3),
-                    TextComponent(text=item['tenant'],  weight='bold', size='md', color='#333333', flex=5),
+        return BubbleContainer(
+            body=BoxComponent(layout='vertical', padding_all='none', contents=[
+                BoxComponent(layout='vertical', padding_all='md', background_color=header_bg, contents=[
+                    TextComponent(text=header_title, weight='bold', size='xs', color='#ffffff'),
                 ]),
-                TextComponent(text=f"📍 {item['addr']}", size='xs', color='#555555', margin='xs', wrap=True),
-                SeparatorComponent(margin='md'),
-                BoxComponent(layout='vertical', margin='md', spacing='sm', contents=info_rows),
-                SeparatorComponent(margin='md'),
-                BoxComponent(layout='vertical', margin='md', spacing='sm', contents=[
-                    ButtonComponent(action=MessageAction(label="✅ 租金已收（發送收據）", text=f"租金已收|{month_str}|{item['room_no']}"), style='primary', color='#198754', height='sm'),
-                    ButtonComponent(action=MessageAction(label="📢 發送催繳提醒", text=f"發送提醒|{month_str}|{item['room_no']}"), style='secondary', height='sm'),
-                ]),
+                BoxComponent(layout='vertical', padding_all='lg', contents=[
+                    BoxComponent(layout='baseline', contents=[
+                        TextComponent(text=prop['room_no'], weight='bold', size='md', color=header_bg, flex=3),
+                        TextComponent(text=prop['tenant'],  weight='bold', size='md', color='#333333', flex=5),
+                    ]),
+                    TextComponent(text=f"📍 {prop['addr']}", size='xs', color='#555555', margin='xs', wrap=True),
+                    SeparatorComponent(margin='md'),
+                    BoxComponent(layout='vertical', margin='md', spacing='sm', contents=info_rows),
+                    SeparatorComponent(margin='md'),
+                    BoxComponent(layout='vertical', margin='md', spacing='sm', contents=[
+                        ButtonComponent(action=MessageAction(label=f"✅ {m_str}月租金已收（發收據）", text=f"租金已收|{ym_token}|{prop['room_no']}"), style='primary', color='#198754', height='sm'),
+                        ButtonComponent(action=MessageAction(label=f"📢 發送 {m_str}月催繳提醒", text=f"發送提醒|{ym_token}|{prop['room_no']}"), style='secondary', height='sm'),
+                    ]),
+                ])
             ])
         )
-        bubbles.append(bubble)
+
+    # 1. 優先置頂：前期已逾期未收租金（紅色醒目警示，絕不遺漏！）
+    seen_keys = set()
+    for ov in (overdue_prior_items or []):
         if len(bubbles) >= 10:
             break
+        k = (ov['year'], str(ov['month']), ov['prop']['room_no'])
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        bubbles.append(_build_rent_bubble(ov['prop'], ov['year'], str(ov['month']), is_overdue=True, days_overdue=ov.get('days_overdue', 1)))
+
+    # 2. 本次查詢之目標月份未收清單
+    for item in (unpaid_items or []):
+        if len(bubbles) >= 10:
+            break
+        k = (target_year, str(month_str), item['room_no'])
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        bubbles.append(_build_rent_bubble(item, target_year, str(month_str), is_overdue=False))
+
+    if not bubbles:
+        return None
+    alt_prefix = f"【🚨含前期逾期+{target_year}年{month_str}月未繳租金】" if overdue_prior_items else f"【{target_year}年{month_str}月未繳租金名單】"
     return FlexSendMessage(
-        alt_text=f"【{month_str}月未繳租金名單】",
+        alt_text=alt_prefix,
         contents={"type": "carousel", "contents": [b.as_json_dict() for b in bubbles]}
     )
 
@@ -1442,6 +1671,91 @@ def get_latest_utility_inits():
     except Exception as e:
         print(f"讀取電費期初讀數失敗: {e}")
     return 42.3, 25.5
+
+def get_utility_history():
+    """讀取雲端「電費分攤」的副本所有歷次抄表紀錄（僅抓取含實際前後門讀數之資料列，排除下方說明列）"""
+    history = []
+    try:
+        ws_e = get_worksheet_safely(["「電費分攤」的副本", "電費分攤", "明華路電費分攤", "電費分帳"])
+        if ws_e:
+            rows = ws_e.get_all_values()
+            for idx, r in enumerate(rows[8:32], start=9):
+                if len(r) >= 5 and r[3].strip() and r[4].strip():
+                    try:
+                        float(r[3].strip())
+                        float(r[4].strip())
+                    except Exception:
+                        continue
+                    history.append({
+                        'row': idx,
+                        'period': r[0].strip() or f"第{idx}列",
+                        'elec_total': r[1].strip() if len(r) > 1 else "",
+                        'front_read': r[3].strip(),
+                        'back_read': r[4].strip(),
+                        'front_deg': r[7].strip() if len(r) > 7 else "",
+                        'back_deg': r[8].strip() if len(r) > 8 else "",
+                        'front_amt': r[10].strip() if len(r) > 10 else "",
+                        'back_amt': r[11].strip() if len(r) > 11 else "",
+                    })
+    except Exception as e:
+        print(f"讀取歷史電表紀錄失敗: {e}")
+    return history
+
+def _save_utility_record_to_sheet(period, elec_total, elec_public, front_read, back_read, water_total):
+    """
+    將本期抄表度數與水電費寫入 Google 試算表：
+    - 僅於資料區（第 9~32 列）查找，不覆蓋底部規則說明；
+    - 若計費期間已存在，直接更新該列防重複；
+    - 否則寫入下一個空白列，自動成為下一次的電表期初 Baseline！
+    """
+    period_str = str(period or "").strip() or now_tw().strftime("%Y/%m/%d")
+    target_row_e = None
+    action_e = "新增"
+    ws_e = get_worksheet_safely(["「電費分攤」的副本", "電費分攤", "明華路電費分攤", "電費分帳"])
+    if ws_e:
+        rows_e = ws_e.get_all_values()
+        max_data_idx = min(32, len(rows_e))
+        # 優先檢查是否已有同期別紀錄
+        for idx in range(8, max_data_idx):
+            r = rows_e[idx]
+            if r and r[0].strip() == period_str:
+                target_row_e = idx + 1
+                action_e = "更新"
+                break
+        if not target_row_e:
+            for idx in range(8, max_data_idx):
+                r = rows_e[idx]
+                if not (r[0].strip() or (len(r) > 3 and r[3].strip()) or (len(r) > 4 and r[4].strip())):
+                    target_row_e = idx + 1
+                    break
+        if not target_row_e:
+            target_row_e = max(9, max_data_idx + 1)
+        ws_e.update(
+            values=[[period_str, elec_total if elec_total else "", elec_public if elec_public else "", front_read, back_read]],
+            range_name=f"A{target_row_e}:E{target_row_e}",
+            value_input_option='USER_ENTERED'
+        )
+
+    target_row_w = None
+    ws_w = get_worksheet_safely(["「水費分攤」的副本", "水費分攤", "明華路水費分攤", "水費分帳"])
+    if ws_w and water_total and float(water_total) > 0:
+        rows_w = ws_w.get_all_values()
+        for idx in range(8, len(rows_w)):
+            r = rows_w[idx]
+            if r and r[0].strip() == period_str:
+                target_row_w = idx + 1
+                break
+        if not target_row_w:
+            for idx in range(8, len(rows_w)):
+                r = rows_w[idx]
+                if not (r[0].strip() or (len(r) > 1 and r[1].strip())):
+                    target_row_w = idx + 1
+                    break
+        if not target_row_w:
+            target_row_w = max(9, len(rows_w) + 1)
+        ws_w.update(values=[[period_str, water_total]], range_name=f"A{target_row_w}:B{target_row_w}", value_input_option='USER_ENTERED')
+
+    return target_row_e, target_row_w, action_e
 
 def create_utility_receipt_flex(data, is_front=True, is_test=False):
     room_no = "A107" if is_front else "A109"
@@ -1854,9 +2168,14 @@ UTILITY_CALC_HTML = """
         <span class="badge">前門 A107 林采葳 ｜ 後門 A109 楊芸錚</span>
       </div>
 
+      <div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 12px; margin-bottom:14px; font-size:12.5px; color:#9a3412;">
+        📌 <strong>雲端目前期初 Baseline</strong>：前門 <strong id="baseline_front_lbl">{{ default_front_init }}</strong> 度 ｜ 後門 <strong id="baseline_back_lbl">{{ default_back_init }}</strong> 度
+        <div style="font-size:11px; color:#c2410c; margin-top:3px;">每次按「發送繳費單」或「寫入雲端存檔」都會自動記錄本次新度數，成為下一次分帳的期初 Baseline！</div>
+      </div>
+
       <div class="form-group">
         <label>📅 計費期間</label>
-        <input type="text" id="period" value="{{ default_period }}" placeholder="例如：2026/09/18~11/18">
+        <input type="text" id="period" value="{{ default_period }}" placeholder="例如：2026/12/01~2027/02/01">
       </div>
 
       <div class="section-title">⚡ 台電電費資訊</div>
@@ -1952,16 +2271,33 @@ UTILITY_CALC_HTML = """
       </div>
 
       <button type="button" class="btn btn-line" id="btn_send_line" onclick="sendToLine()">
-        📲 一鍵發送 2 張水電繳費單至 LINE
+        📲 發送 2 張繳費單至 LINE（並自動存新電表為下次 Baseline）
       </button>
       <button type="button" class="btn btn-sheet" id="btn_save_sheet" onclick="saveToSheet()">
-        💾 同步寫入 Google 試算表存檔
+        💾 僅寫入雲端抄表存檔（立即更新下次 Baseline）
       </button>
       <button type="button" class="btn btn-copy" onclick="copyNotices()">
         📋 複製前後門文字帳單（備用）
       </button>
 
       <div id="alert_box" class="alert-box"></div>
+
+      <!-- 雲端歷次抄表紀錄追蹤表 -->
+      <div style="margin-top:18px; border-top:1px dashed #cbd5e1; padding-top:12px;">
+        <div style="font-size:13px; font-weight:700; color:#334155; margin-bottom:8px;">📋 雲端歷次抄表紀錄（最新讀數即下期 Baseline）</div>
+        <div id="history_box" style="font-size:12px; color:#475569;">
+          {% if history %}
+            {% for h in history|reverse %}
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+              <strong>{{ h.period }}</strong>
+              <span>前門 <b>{{ h.front_read }}</b> ｜ 後門 <b>{{ h.back_read }}</b></span>
+            </div>
+            {% endfor %}
+          {% else %}
+            <div style="color:#94a3b8;">尚無雲端歷史紀錄（初始起點：前門 42.3 / 後門 25.5）</div>
+          {% endif %}
+        </div>
+      </div>
     </div>
   </div>
 
@@ -2039,11 +2375,31 @@ UTILITY_CALC_HTML = """
       box.innerHTML = msg;
     }
 
+    function refreshBaselineUI(res) {
+      if (res && res.new_front_init !== undefined && res.new_back_init !== undefined) {
+        var lf = document.getElementById('baseline_front_lbl');
+        var lb = document.getElementById('baseline_back_lbl');
+        if (lf) lf.innerText = res.new_front_init;
+        if (lb) lb.innerText = res.new_back_init;
+      }
+      if (res && Array.isArray(res.history)) {
+        var box = document.getElementById('history_box');
+        if (box) {
+          var rev = res.history.slice().reverse();
+          box.innerHTML = rev.map(function(h) {
+            return '<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">'
+              + '<strong>' + h.period + '</strong>'
+              + '<span>前門 <b>' + h.front_read + '</b> ｜ 後門 <b>' + h.back_read + '</b></span></div>';
+          }).join('');
+        }
+      }
+    }
+
     function sendToLine() {
       var data = calculate();
       var btn = document.getElementById('btn_send_line');
       var origText = btn.innerText;
-      btn.innerHTML = '<span class="spinner"></span> 正在傳送收據至 LINE...';
+      btn.innerHTML = '<span class="spinner"></span> 傳送繳費單並同步更新雲端電表...';
       btn.disabled = true;
 
       fetch('/api/send_utility_receipts', {
@@ -2057,6 +2413,7 @@ UTILITY_CALC_HTML = """
         btn.disabled = false;
         if (res.status === 'ok') {
           showAlert(res.message, true);
+          refreshBaselineUI(res);
         } else {
           showAlert('❌ 傳送失敗：' + res.message, false);
         }
@@ -2072,7 +2429,7 @@ UTILITY_CALC_HTML = """
       var data = calculate();
       var btn = document.getElementById('btn_save_sheet');
       var origText = btn.innerText;
-      btn.innerHTML = '<span class="spinner"></span> 正在同步寫入試算表...';
+      btn.innerHTML = '<span class="spinner"></span> 正在同步寫入雲端電表 Baseline...';
       btn.disabled = true;
 
       fetch('/api/save_utility_sheet', {
@@ -2086,6 +2443,7 @@ UTILITY_CALC_HTML = """
         btn.disabled = false;
         if (res.status === 'ok') {
           showAlert(res.message, true);
+          refreshBaselineUI(res);
         } else {
           showAlert('❌ 存入失敗：' + res.message, false);
         }
@@ -2122,28 +2480,40 @@ UTILITY_CALC_HTML = """
 @app.route("/utility_calc")
 def utility_calc():
     f_init, b_init = get_latest_utility_inits()
-    today = datetime.now()
-    default_period = f"{today.year}/{today.month}月期"
+    history = get_utility_history()
+    today = now_tw()
+    default_period = f"{today.year}/{today.month:02d}/{today.day:02d} 抄表"
     return render_template_string(
         UTILITY_CALC_HTML,
         default_front_init=f_init,
         default_back_init=b_init,
-        default_period=default_period
+        default_period=default_period,
+        history=history
     )
 
 @app.route("/api/send_utility_receipts", methods=['POST'])
 def api_send_utility_receipts():
     try:
         data = request.get_json(force=True)
+        period = str(data.get('period', '')).strip()
+        elec_total = float(data.get('elec_total', 0) or 0)
+        elec_public = float(data.get('elec_public', 0) or 0)
+        front_read = float(data.get('front_read', 0) or 0)
+        back_read = float(data.get('back_read', 0) or 0)
+        water_total = float(data.get('water_total', 0) or 0)
+        cur_f_init, cur_b_init = get_latest_utility_inits()
+        front_init = float(data.get('front_init', cur_f_init) or cur_f_init)
+        back_init = float(data.get('back_init', cur_b_init) or cur_b_init)
+
         res = calculate_utility_split(
-            period=data.get('period', ''),
-            elec_total=data.get('elec_total', 0),
-            elec_public=data.get('elec_public', 0),
-            front_read=data.get('front_read', 0),
-            back_read=data.get('back_read', 0),
-            water_total=data.get('water_total', 0),
-            front_init=data.get('front_init', 42.3),
-            back_init=data.get('back_init', 25.5)
+            period=period,
+            elec_total=elec_total,
+            elec_public=elec_public,
+            front_read=front_read,
+            back_read=back_read,
+            water_total=water_total,
+            front_init=front_init,
+            back_init=back_init
         )
         card_front = create_utility_receipt_flex(res, is_front=True, is_test=TEST_MODE)
         card_back = create_utility_receipt_flex(res, is_front=False, is_test=TEST_MODE)
@@ -2165,7 +2535,26 @@ def api_send_utility_receipts():
             note_b = "" if (prop_back and prop_back['line_id']) else "（楊芸錚尚未綁定LINE，已發給您留存）"
             msg = f"🚀 【正式模式】水電繳費單已成功發出！{note_f} {note_b}".strip()
 
-        return jsonify({'status': 'ok', 'message': msg, 'data': res})
+        # 🌟 自動同步將本次新電表度數寫入雲端試算表，成為下一次分帳的期初 Baseline！🌟
+        sheet_note = ""
+        if front_read > 0 or back_read > 0:
+            try:
+                row_e, row_w, act_e = _save_utility_record_to_sheet(
+                    period, elec_total, elec_public, front_read, back_read, water_total
+                )
+                sheet_note = f"<br>☁️ 已自動{act_e}雲端抄表（電費第 {row_e} 列），下期期初 Baseline 已更新為：前門 {front_read} / 後門 {back_read}！"
+            except Exception as se:
+                sheet_note = f"<br>⚠️ 雲端存檔異常：{se}"
+
+        new_f, new_b = get_latest_utility_inits()
+        return jsonify({
+            'status': 'ok',
+            'message': msg + sheet_note,
+            'data': res,
+            'new_front_init': new_f,
+            'new_back_init': new_b,
+            'history': get_utility_history()
+        })
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
@@ -2174,41 +2563,24 @@ def api_save_utility_sheet():
     try:
         data = request.get_json(force=True)
         period = str(data.get('period', '')).strip()
-        elec_total = float(data.get('elec_total', 0))
-        elec_public = float(data.get('elec_public', 0))
-        front_read = float(data.get('front_read', 0))
-        back_read = float(data.get('back_read', 0))
-        water_total = float(data.get('water_total', 0))
+        elec_total = float(data.get('elec_total', 0) or 0)
+        elec_public = float(data.get('elec_public', 0) or 0)
+        front_read = float(data.get('front_read', 0) or 0)
+        back_read = float(data.get('back_read', 0) or 0)
+        water_total = float(data.get('water_total', 0) or 0)
 
-        # 1. 寫入電費分攤表
-        target_row_e = None
-        ws_e = get_worksheet_safely(["「電費分攤」的副本", "電費分攤", "明華路電費分攤", "電費分帳"])
-        if ws_e:
-            rows_e = ws_e.get_all_values()
-            for idx in range(8, len(rows_e)):
-                r = rows_e[idx]
-                if not (r[0].strip() or (len(r) > 1 and r[1].strip())):
-                    target_row_e = idx + 1
-                    break
-            if not target_row_e:
-                target_row_e = len(rows_e) + 1
-            ws_e.update(values=[[period, elec_total, elec_public, front_read, back_read]], range_name=f"A{target_row_e}:E{target_row_e}", value_input_option='USER_ENTERED')
-
-        # 2. 寫入水費分攤表
-        target_row_w = None
-        ws_w = get_worksheet_safely(["「水費分攤」的副本", "水費分攤", "明華路水費分攤", "水費分帳"])
-        if ws_w:
-            rows_w = ws_w.get_all_values()
-            for idx in range(8, len(rows_w)):
-                r = rows_w[idx]
-                if not (r[0].strip() or (len(r) > 1 and r[1].strip())):
-                    target_row_w = idx + 1
-                    break
-            if not target_row_w:
-                target_row_w = len(rows_w) + 1
-            ws_w.update(values=[[period, water_total]], range_name=f"A{target_row_w}:B{target_row_w}", value_input_option='USER_ENTERED')
-
-        return jsonify({'status': 'ok', 'message': f'✅ 已成功同步存入 Google 試算表（電費第 {target_row_e} 列、水費第 {target_row_w} 列）！'})
+        row_e, row_w, act_e = _save_utility_record_to_sheet(
+            period, elec_total, elec_public, front_read, back_read, water_total
+        )
+        new_f, new_b = get_latest_utility_inits()
+        water_txt = f"、水費第 {row_w} 列" if row_w else ""
+        return jsonify({
+            'status': 'ok',
+            'message': f'✅ 已自動{act_e}雲端抄表（電費第 {row_e} 列{water_txt}）！<br>📌 下次期初 Baseline 已更新為：前門 <b>{new_f}</b> 度 ｜ 後門 <b>{new_b}</b> 度',
+            'new_front_init': new_f,
+            'new_back_init': new_b,
+            'history': get_utility_history()
+        })
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500
 
@@ -4472,79 +4844,77 @@ def serve_portfolio():
 # ==================== 【修改九】自動逾期與到期合約排程（直接通知租客與Sandy）====================
 
 def perform_auto_check_and_push():
-    """執行自動逾期催繳與到期合約檢查，並推播給 Sandy 與（正式模式下的）租客"""
+    """執行跨月跨年自動逾期催繳與到期合約檢查（統一台灣時間 UTC+8，跨月絕不遺漏任何未收房號！）"""
     try:
-        today       = datetime.now()
+        today       = now_tw()
         current_day = today.day
-        check_month = next_rent_month(today.month)   # 租金查下個月欄位
+        check_year, check_month_int = next_rent_year_month(today)
+        check_month = str(check_month_int)
 
-        status_col_idx, _ = get_rent_sheet_columns(check_month)
-        sh_r = get_worksheet("收租追蹤")
-        if not sh_r:
-            return "無法連線至收租追蹤試算表", 500
-        rent_rows = sh_r.get_all_values()
         props     = load_properties()
         prop_map  = {p['room_no']: p for p in props}
 
-        overdue_list = []
-        paid_list    = []
-        pending_list = []
+        # 1. 全面掃描所有已超過繳租日卻尚未收訖的房租（含上期如 2026年12月 A105/A107 與本期已逾期）
+        overdue_list = scan_overdue_rents(today, props=props)
         pushed_count = 0
 
-        if rent_rows and len(rent_rows) > 1:
-            for row in rent_rows[1:]:
-                room = row[1].strip() if len(row) > 1 else ""
-                prop = prop_map.get(room)
-                # 跳過：無對應物件、租金=0（Sandy自住）、未啟用通知
-                if not prop or prop['total_rent'] <= 0 or prop['enable_notify'] != 'Y':
-                    continue
-                # 若繳租日超過當月最後一天（如31號在9月），以當月最後一天為有效截止日
-                last_day = calendar.monthrange(today.year, today.month)[1]
-                effective_due = min(prop['due_day'], last_day)
+        for item in overdue_list:
+            prop = item['prop']
+            if prop.get('enable_notify', 'Y') != 'Y':
+                continue
+            target_id = MY_LINE_USER_ID if TEST_MODE else (
+                prop['line_id'] if prop['line_id'] else MY_LINE_USER_ID
+            )
+            card = create_reminder_flex(
+                room_no=prop['room_no'], addr=prop['addr'],
+                tenant=prop['tenant'],   month_str=f"{item['year']}年{item['month']}",
+                amount_str=item['amt_str'], due_day=prop['due_day'],
+                is_test=TEST_MODE,       note=item['note_str']
+            )
+            try:
+                line_bot_api.push_message(target_id, card)
+                pushed_count += 1
+            except Exception as pe:
+                print(f"推播催繳失敗 {prop['room_no']}: {pe}")
 
-                cell_idx    = status_col_idx - 1
-                cell_status = row[cell_idx].strip() if len(row) > cell_idx else ""
-
-                if is_paid(cell_status):
-                    paid_list.append(prop)
-                elif current_day > effective_due:
-                    amt, amt_str, note_str, _ = get_rent_for_month(prop, check_month)
-                    overdue_list.append({'prop': prop, 'amt_str': amt_str, 'note_str': note_str})
-                    target_id = MY_LINE_USER_ID if TEST_MODE else (
-                        prop['line_id'] if prop['line_id'] else MY_LINE_USER_ID
-                    )
-                    card = create_reminder_flex(
-                        room_no=prop['room_no'], addr=prop['addr'],
-                        tenant=prop['tenant'],   month_str=check_month,
-                        amount_str=amt_str,      due_day=prop['due_day'],
-                        is_test=TEST_MODE,       note=note_str
-                    )
-                    try:
-                        line_bot_api.push_message(target_id, card)
-                        pushed_count += 1
-                    except Exception as pe:
-                        print(f"推播催繳失敗 {prop['room_no']}: {pe}")
-                else:
-                    # 尚未到期（例如今天 7 號，繳費日為 15~31 號）
-                    pending_list.append(prop)
+        # 2. 統計下期預收月份（如 2027年1月）已繳 / 尚未到期狀態
+        status_col_idx, _ = get_rent_sheet_columns(check_month)
+        sh_r = get_rent_worksheet(check_year)
+        paid_list    = []
+        pending_list = []
+        if sh_r:
+            rent_rows = sh_r.get_all_values()
+            if rent_rows and len(rent_rows) > 1:
+                for row in rent_rows[1:]:
+                    room = row[1].strip() if len(row) > 1 else ""
+                    prop = prop_map.get(room)
+                    if not prop or prop['total_rent'] <= 0 or prop['enable_notify'] != 'Y':
+                        continue
+                    cell_idx    = status_col_idx - 1
+                    cell_status = row[cell_idx].strip() if len(row) > cell_idx else ""
+                    if is_paid(cell_status):
+                        paid_list.append(prop)
+                    else:
+                        pending_list.append(prop)
 
         mode_label = "🧪 安全測試模式（全發給您）" if TEST_MODE else "🚀 正式模式（已發給租客）"
         summary = (
-            f"📢 【今日收租自動檢查 {today.strftime('%m/%d')}】{mode_label}\n"
-            f"查詢月份：{check_month}月租金\n"
-            f"• 實收已繳清：{len(paid_list)} 間\n"
-            f"• 尚未到繳期：{len(pending_list)} 間（繳費期限未到）\n"
-            f"• 逾期未繳：{len(overdue_list)} 間\n"
+            f"📢 【今日收租自動檢查 {today.strftime('%Y/%m/%d')}】{mode_label}\n"
+            f"下期預收月份：{check_year}年{check_month}月租金\n"
+            f"• 下期已預收：{len(paid_list)} 間\n"
+            f"• 下期尚未到期：{len(pending_list)} 間\n"
+            f"• 🚨 累計逾期未收：{len(overdue_list)} 筆\n"
         )
         if overdue_list:
-            summary += f"\n🚨【逾期催繳清單（已催繳 {pushed_count} 封）】：\n" + "\n".join(
-                f"• {item['prop']['room_no']} {item['prop']['tenant']}（{item['amt_str']} 元{' ' + item['note_str'] if item['note_str'] else ''}，繳費日：{item['prop']['due_day']}號）"
+            summary += f"\n🚨【逾期未收清單（已發提醒 {pushed_count} 封）】：\n" + "\n".join(
+                f"• [{item['year']}/{item['month']}月] {item['prop']['room_no']} {item['prop']['tenant']}（{item['amt_str']} 元{' ' + item['note_str'] if item['note_str'] else ''}，已逾期 {item['days_overdue']} 天）"
                 for item in overdue_list
             )
+            summary += "\n\n💡 回覆「查租金」即可一鍵標記已收或再次發送催繳！"
         elif pending_list:
-            summary += f"\n⏳ 溫馨提示：本期（{check_month}月）各房繳費期限尚未到期（各房自 15 號起陸續截止），目前無逾期！"
+            summary += f"\n⏳ 溫馨提示：前期租金皆已收訖！下期（{check_year}年{check_month}月）各房繳費期限尚未到期，目前無逾期！"
         else:
-            summary += f"\n🎉 太棒了！本期（{check_month}月）所有房客皆已繳清，無逾期！"
+            summary += f"\n🎉 太棒了！前期及下期（{check_year}年{check_month}月）所有房客皆已繳清，無逾期！"
 
         # 檢查 100 天內（約 3 個月 / 涵蓋本季底與年底）即將到期合約
         # 依 Sandy 指示：改為兩週定期提醒（每月 1 號與 15 號）才主動推播
@@ -5028,22 +5398,23 @@ def handle_message(event):
         # ==================== 按鍵 5：租金與帳務（【修改六】角色分流）====================
         if text in ["租金與帳務", "租金及帳務", "查詢租金", "5", "選單", "目錄", "功能", "查租金",
                     "我想查询租金及账务", "我想查詢租金及帳務", "我想查詢租金與帳務", "5號", "按鈕5"]:
-            current_m = datetime.now().month
+            dt_tw = now_tw()
+            current_m = dt_tw.month
+            rent_y, rent_m_int = next_rent_year_month(dt_tw)
+            rent_m = str(rent_m_int)
             role, role_data = identify_user_role(user_id)
 
             # Sandy 管理者
             if role == 'admin':
-                rent_m = next_rent_month(current_m)
                 line_bot_api.reply_message(event.reply_token,
                     create_admin_menu_flex(rent_m, current_m, TEST_MODE))
                 return
 
-            # 已綁定租客：只看自己那間，查下個月欄位
+            # 已綁定租客：只看自己那間，跨年自動讀對應年份分頁（12月讀 2027_收租追蹤 1月欄）
             if role == 'tenant':
                 prop   = role_data
-                rent_m = next_rent_month(current_m)
                 status_col_idx, _ = get_rent_sheet_columns(rent_m)
-                sh_r = get_worksheet("收租追蹤")
+                sh_r = get_rent_worksheet(rent_y)
                 rent_rows  = sh_r.get_all_values() if sh_r else []
                 status_val = ""
                 for r in rent_rows[1:]:
@@ -5377,13 +5748,13 @@ def handle_message(event):
                 ))
                 return
 
-        # ── 4. 查詢管理費或貸款（XX 或 ❌ 邏輯 + 發通知按鈕）──
+        # ── 4. 查詢管理費或貸款（支援跨年度 2026 / 2027+ + XX 或 ❌ 邏輯 + 發通知按鈕）──
         if "管理費" in text or "貸款" in text:
-            today        = datetime.now()
-            target_m     = parse_target_month(text, str(today.month))
+            today        = now_tw()
+            target_y, target_m = parse_target_year_month(text, today.year, today.month)
             expense_type = "管理費" if "管理費" in text else "貸款"
             status_col_idx, _ = get_expense_sheet_columns(target_m, expense_type)
-            sh_e = get_worksheet("支出追蹤")
+            sh_e = get_expense_worksheet(target_y)
             exp_rows  = sh_e.get_all_values() if sh_e else []
             val_idx   = 3 if expense_type == "管理費" else 4
             unpaid_exp = []
@@ -5407,25 +5778,24 @@ def handle_message(event):
                 except Exception as ce:
                     print(f"產生卡片失敗，改用文字備援: {ce}")
                 
-                # 文字備援清單
-                fallback_msg = f"📋 【{target_m}月{expense_type}未繳清單】共 {len(unpaid_exp)} 筆：\n\n"
+                fallback_msg = f"📋 【{target_y}年{target_m}月{expense_type}未繳清單】共 {len(unpaid_exp)} 筆：\n\n"
                 for item in unpaid_exp:
                     fallback_msg += f"• {item['room_no']} ({item['addr']})\n  金額：{item['amount_str']} 元\n"
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=fallback_msg.strip()))
             else:
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(
-                    text=f"🎉 【{target_m}月{expense_type}】目前已全數繳清！"
+                    text=f"🎉 【{target_y}年{target_m}月{expense_type}】目前已全數繳清！"
                 ))
             return
 
-        # ── 5. 租金已收 → 更新收租表格 + 發送收據給租客 ──
+        # ── 5. 租金已收 → 依年份路由更新收租表格（✔ + 實收金額強制同步寫入！）+ 發送收據 ──
         if text.startswith("租金已收|"):
             parts = text.split("|")
             if len(parts) >= 3:
-                target_m    = parts[1].strip()
+                target_y, target_m = parse_year_month_token(parts[1].strip())
                 target_room = parts[2].strip()
                 status_col_idx, amount_col_idx = get_rent_sheet_columns(target_m)
-                sh_r = get_worksheet("收租追蹤")
+                sh_r = get_rent_worksheet(target_y)
                 if not sh_r:
                     line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ 試算表連線失敗，請稍候再試。"))
                     return
@@ -5435,11 +5805,12 @@ def handle_message(event):
                 amt, amt_str, note_str, mgmt_fee_val = get_rent_for_month(prop, target_m) if prop else (0, "0", "", 0)
 
                 rent_rows = sh_r.get_all_values()
+                updated_ok = False
                 for idx, r in enumerate(rent_rows[1:], start=2):
                     if len(r) > 1 and r[1].strip() == target_room:
-                        # 若為周大哥季繳（B1-03），每季 5,400 元，攤提至每月 1,800 元
-                        # 不論從該季度的哪一個月份觸發，全季 3 個月份的狀態一律標記 ✔，實收金額一律寫入 1800
+                        # 若為周大哥季繳（B1-03），全季 3 個月份一律同步標記 ✔ 與每月實收金額
                         if ('B1-03' in target_room or '周大哥' in (r[2] if len(r)>2 else '')):
+                            monthly_p = prop['total_rent'] if (prop and prop['total_rent'] > 0) else 1800
                             m_int = int(target_m) if target_m.isdigit() else 10
                             if m_int in [1, 2, 3]:
                                 q_months = [1, 2, 3]
@@ -5452,20 +5823,28 @@ def handle_message(event):
                             for qm in q_months:
                                 q_stat_col, q_amt_col = get_rent_sheet_columns(str(qm))
                                 sh_r.update_cell(idx, q_stat_col, "✔")
-                                sh_r.update_cell(idx, q_amt_col, 1800)
+                                sh_r.update_cell(idx, q_amt_col, monthly_p)
                         else:
-                            sh_r.update_cell(idx, status_col_idx, "✔")
-                            if amt > 0:
-                                sh_r.update_cell(idx, amount_col_idx, amt)
+                            # 若 prop 沒抓到金額，退回讀取試算表 D 欄每月應收，絕不允許只打勾沒金額！
+                            write_amt = amt if amt > 0 else clean_num(r[3] if len(r) > 3 else "0")
+                            col_s_letter = gspread.utils.rowcol_to_a1(idx, status_col_idx)
+                            col_a_letter = gspread.utils.rowcol_to_a1(idx, amount_col_idx)
+                            sh_r.update(
+                                values=[["✔", write_amt if write_amt > 0 else ""]],
+                                range_name=f"{col_s_letter}:{col_a_letter}",
+                                value_input_option='USER_ENTERED'
+                            )
+                        updated_ok = True
                         break
 
+                sheet_label = sh_r.title
                 if prop:
                     target_id = MY_LINE_USER_ID if TEST_MODE else (
                         prop['line_id'] if prop['line_id'] else MY_LINE_USER_ID
                     )
                     card = create_receipt_flex(
                         room_no=prop['room_no'], addr=prop['addr'], tenant=prop['tenant'],
-                        month_str=target_m, amount_str=amt_str,
+                        month_str=f"{target_y}年{target_m}", amount_str=amt_str,
                         mgmt_fee=mgmt_fee_val, is_test=TEST_MODE, note=note_str
                     )
                     try:
@@ -5480,25 +5859,29 @@ def handle_message(event):
                         m_int = int(target_m) if target_m.isdigit() else 10
                         q_name = "Q1（1~3月）" if m_int in [1, 2, 3] else "Q2（4~6月）" if m_int in [4, 5, 6] else "Q3（7~9月）" if m_int in [7, 8, 9] else "Q4（10~12月）"
                         reply_msg = (
-                            f"✅ {target_room}（{prop['tenant']}）{q_name} 車位租金已標記繳清！\n"
-                            f"季繳總額：5,400 元\n"
-                            f"（每月實收 1,800 元已全數自動寫入試算表 3 個月份）\n{push_info}"
+                            f"✅ {target_room}（{prop['tenant']}）{target_y}年 {q_name} 車位租金已標記繳清！\n"
+                            f"季繳總額：{amt_str} 元\n"
+                            f"已同步寫入《{sheet_label}》✔ 與 3 個月實收金額\n{push_info}"
                         )
                     else:
                         extra_note = f"\n備註：{note_str}" if note_str else ""
-                        reply_msg = f"✅ {target_room}（{prop['tenant']}）{target_m}月租金已標記繳清！\n金額：{amt_str} 元{extra_note}\n{push_info}"
+                        reply_msg = (
+                            f"✅ {target_room}（{prop['tenant']}）{target_y}年{target_m}月租金已標記繳清！\n"
+                            f"實收金額：{amt_str} 元{extra_note}\n"
+                            f"已同步寫入《{sheet_label}》✔ 與實收金額\n{push_info}"
+                        )
                     line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply_msg))
                 else:
                     line_bot_api.reply_message(event.reply_token, TextSendMessage(
-                        text=f"✅ {target_room} {target_m}月租金已標記繳清！"
+                        text=f"✅ {target_room} {target_y}年{target_m}月租金已標記繳清（《{sheet_label}》）！"
                     ))
             return
 
-        # ── 6. 發送催繳提醒 → 發送催繳提醒卡給租客 ──
+        # ── 6. 發送催繳提醒 → 發送催繳提醒卡給租客（支援跨年 2026-12 / 2027-1）──
         if text.startswith("發送提醒|"):
             parts = text.split("|")
             if len(parts) >= 3:
-                target_m    = parts[1].strip()
+                target_y, target_m = parse_year_month_token(parts[1].strip())
                 target_room = parts[2].strip()
                 props = load_properties()
                 prop = next((p for p in props if p['room_no'] == target_room), None)
@@ -5509,7 +5892,7 @@ def handle_message(event):
                     )
                     card = create_reminder_flex(
                         room_no=prop['room_no'], addr=prop['addr'], tenant=prop['tenant'],
-                        month_str=target_m, amount_str=amt_str,
+                        month_str=f"{target_y}年{target_m}", amount_str=amt_str,
                         due_day=prop['due_day'], is_test=TEST_MODE, note=note_str
                     )
                     try:
@@ -5522,7 +5905,7 @@ def handle_message(event):
                     )
                     extra_note = f"\n備註：{note_str}" if note_str else ""
                     line_bot_api.reply_message(event.reply_token, TextSendMessage(
-                        text=f"📢 已發送 {target_room}（{prop['tenant']}）{target_m}月催繳提醒！\n金額：{amt_str} 元{extra_note}\n{push_info}"
+                        text=f"📢 已發送 {target_room}（{prop['tenant']}）{target_y}年{target_m}月催繳提醒！\n金額：{amt_str} 元{extra_note}\n{push_info}"
                     ))
                 else:
                     line_bot_api.reply_message(event.reply_token, TextSendMessage(
@@ -5530,12 +5913,13 @@ def handle_message(event):
                     ))
             return
 
-        # ── 7. 查詢租金未繳清單（輪播卡 + 租金已收/發催繳提醒按鈕）──
+        # ── 7. 查詢租金未繳清單（跨年度自動切表 + 前期逾期未收紅框置頂提醒！）──
         if "租金" in text:
-            today    = datetime.now()
-            target_m = parse_target_month(text, next_rent_month(today.month))
+            today = now_tw()
+            def_y, def_m = next_rent_year_month(today)
+            target_y, target_m = parse_target_year_month(text, def_y, def_m)
             status_col_idx, _ = get_rent_sheet_columns(target_m)
-            sh_r = get_worksheet("收租追蹤")
+            sh_r = get_rent_worksheet(target_y)
             if not sh_r:
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ 目前試算表連線維護中，請稍候再試。"))
                 return
@@ -5548,7 +5932,6 @@ def handle_message(event):
                 for row in rent_rows[1:]:
                     room = row[1].strip() if len(row) > 1 else ""
                     prop = prop_map.get(room)
-                    # 跳過：無物件、租金 <= 0 (Sandy自住)
                     if not prop or prop['total_rent'] <= 0:
                         continue
                     cell_idx = status_col_idx - 1
@@ -5556,24 +5939,34 @@ def handle_message(event):
                     if not is_paid(cell_status):
                         unpaid_items.append(prop)
 
-            if unpaid_items:
+            # 🌟 自動同步掃描所有前期已逾期未收租金（例如查 2027年1月時，把 2026年12月未收的 A105/A107 用紅框置頂提醒！）🌟
+            overdue_prior = scan_overdue_rents(today, props=props)
+
+            if overdue_prior or unpaid_items:
                 try:
-                    carousel = create_rent_carousel(target_m, unpaid_items)
+                    carousel = create_rent_carousel(target_m, unpaid_items, year=target_y, overdue_prior_items=overdue_prior)
                     if carousel:
                         line_bot_api.reply_message(event.reply_token, carousel)
                         return
                 except Exception as ce:
                     print(f"產生租金輪播卡失敗，改用文字備援: {ce}")
 
-                fallback_msg = f"📋 【{target_m}月租金未繳清單】共 {len(unpaid_items)} 筆：\n\n"
-                for item in unpaid_items:
-                    amt, amt_str, note_str, _ = get_rent_for_month(item, target_m)
-                    extra = f" {note_str}" if note_str else ""
-                    fallback_msg += f"• {item['room_no']} {item['tenant']}\n  金額：{amt_str} 元{extra}（每月 {item['due_day']} 號應繳）\n"
+                fallback_msg = ""
+                if overdue_prior:
+                    fallback_msg += f"🚨 【前期逾期未收租金（共 {len(overdue_prior)} 筆）】\n"
+                    for ov in overdue_prior:
+                        fallback_msg += f"• [{ov['year']}/{ov['month']}月] {ov['prop']['room_no']} {ov['prop']['tenant']}：{ov['amt_str']} 元（已逾期 {ov['days_overdue']} 天）\n"
+                    fallback_msg += "\n"
+                if unpaid_items:
+                    fallback_msg += f"📋 【{target_y}年{target_m}月租金未繳清單】共 {len(unpaid_items)} 筆：\n"
+                    for item in unpaid_items:
+                        amt, amt_str, note_str, _ = get_rent_for_month(item, target_m)
+                        extra = f" {note_str}" if note_str else ""
+                        fallback_msg += f"• {item['room_no']} {item['tenant']}：{amt_str} 元{extra}（每月 {item['due_day']} 號應繳）\n"
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=fallback_msg.strip()))
             else:
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(
-                    text=f"🎉 【{target_m}月租金】目前所有房客皆已繳納完畢！"
+                    text=f"🎉 【{target_y}年{target_m}月租金】目前所有房客皆已繳納完畢，且無前期逾期欠費！"
                 ))
             return
 
