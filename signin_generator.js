@@ -88,11 +88,11 @@ const SIGNIN_CSS_STYLES = `
 function generateUniversalSignInHtml(eventInfo, attendeeList) {
   const info = eventInfo || {};
   const title = info.title || '醫學會議研討會 (RTD)';
-  const date = info.date || '2026年';
+  const date = info.date || `${new Date().getFullYear()}年`;
   const time = info.time || '18:30 - 20:30';
   const venue = info.venue || info.location || '待定';
 
-  const ROWS_PER_PAGE = 20;
+  const ROWS_PER_PAGE = 22;
   const list = Array.isArray(attendeeList) ? attendeeList : [];
 
   // 計算已報名者所需頁數 (至少 1 頁)
@@ -264,70 +264,75 @@ function buildSinglePageMarkup(pageNum, totalPages, title, date, time, venue, ro
   `;
 }
 
-// 🌟 一鍵生成並下載 7-11 ibon 專用 PDF (高畫質 A4、防裁切、多頁) 🌟
+const SIGNIN_PDF_API_URL = 'https://sandy-line-bot.onrender.com/api/meeting/signin_pdf';
+
+// 🌟 一鍵生成並下載 7-11 ibon 專用真 PDF (雲端向量生成，支援 iPhone/Android/LINE/電腦 100% 必成功) 🌟
 async function downloadUniversalSignInPdf(eventInfo, attendeeList, triggerBtn) {
-  const targetBtn = triggerBtn || (window.event ? window.event.target.closest('button') : null);
+  const targetBtn = triggerBtn || (window.event && window.event.target ? window.event.target.closest('button, a') : null);
   const originalHtml = targetBtn ? targetBtn.innerHTML : '';
 
   if (targetBtn) {
-    targetBtn.disabled = true;
-    targetBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>正在生成 7-11 ibon A4 PDF (含 2 頁空白備用)...';
+    if (targetBtn.tagName === 'BUTTON') targetBtn.disabled = true;
+    targetBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin me-1"></i>正在雲端生成最新 A4 簽到表 PDF...';
   }
 
-  const { html, totalPages } = generateUniversalSignInHtml(eventInfo, attendeeList);
-
-  // 建立乾淨的列印暫存容器
-  const printContainer = document.createElement('div');
-  printContainer.id = 'dynamicPrintContainer';
-  printContainer.style.position = 'fixed';
-  printContainer.style.left = '-9999px';
-  printContainer.style.top = '0';
-  printContainer.style.width = '210mm';
-  printContainer.style.background = '#ffffff';
-  printContainer.innerHTML = `<style>${SIGNIN_CSS_STYLES}</style>${html}`;
-  document.body.appendChild(printContainer);
-
-  const cleanTitle = (eventInfo.title || '諾華RTD研討會').replace(/[\\/:*?"<>|]/g, '_').slice(0, 30);
-  const pdfFilename = `${cleanTitle}_簽到表(完整${totalPages}頁含空白備用).pdf`;
+  const info = eventInfo || {};
+  const list = Array.isArray(attendeeList) ? attendeeList : [];
 
   try {
-    if (typeof html2pdf !== 'undefined') {
-      const opt = {
-        margin:       [0, 0, 0, 0],
-        filename:     pdfFilename,
-        image:        { type: 'jpeg', quality: 0.98 },
-        html2canvas:  { scale: 2, useCORS: true, logging: false },
-        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak:    { mode: ['css', 'legacy'] }
-      };
-      await html2pdf().set(opt).from(printContainer).save();
-
+    // 1. 優先走雲端即時真 PDF GET 網址 (直接讀取 Google 試算表最新名冊，手機/Safari/LINE/電腦均不擋下載)
+    if (info.id) {
+      const pdfUrl = `${SIGNIN_PDF_API_URL}?e=${encodeURIComponent(info.id)}&t=${Date.now()}`;
+      window.location.href = pdfUrl;
       if (targetBtn) {
-        targetBtn.disabled = false;
-        targetBtn.innerHTML = '<i class="fa-solid fa-circle-check text-success me-1"></i>PDF 已成功下載！請上傳 ibon';
-        setTimeout(() => { targetBtn.innerHTML = originalHtml; }, 4000);
+        setTimeout(() => {
+          if (targetBtn.tagName === 'BUTTON') targetBtn.disabled = false;
+          targetBtn.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i>已開始下載最新 PDF！(請至下載/檔案查看)';
+          setTimeout(() => { targetBtn.innerHTML = originalHtml; }, 4500);
+        }, 1200);
       }
-    } else {
-      // 若 html2pdf 尚未載入，開啟專屬 A4 獨立頁備案
-      openPrintSignInWindow(eventInfo, attendeeList);
-      if (targetBtn) { targetBtn.disabled = false; targetBtn.innerHTML = originalHtml; }
+      return;
+    }
+
+    // 2. 無 eventId 時，將當下名單 POST 至雲端生成真 PDF
+    const res = await fetch(SIGNIN_PDF_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventInfo: info, attendees: list })
+    });
+    if (!res.ok) throw new Error('Server PDF generation failed: ' + res.status);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const cleanTitle = (info.title || '諾華醫學研討會').replace(/[\\/:*?"<>|]/g, '_').slice(0, 30);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = `${cleanTitle}_簽到表(含2頁備用).pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+
+    if (targetBtn) {
+      if (targetBtn.tagName === 'BUTTON') targetBtn.disabled = false;
+      targetBtn.innerHTML = '<i class="fa-solid fa-circle-check me-1"></i>PDF 已成功下載！';
+      setTimeout(() => { targetBtn.innerHTML = originalHtml; }, 4000);
     }
   } catch (err) {
-    console.error("生成 PDF 失敗，切換為預覽頁:", err);
-    openPrintSignInWindow(eventInfo, attendeeList);
-    if (targetBtn) { targetBtn.disabled = false; targetBtn.innerHTML = originalHtml; }
-  } finally {
-    if (printContainer && printContainer.parentNode) {
-      printContainer.parentNode.removeChild(printContainer);
+    console.error("雲端生成 PDF 異常，切換為獨立 A4 列印預覽頁:", err);
+    openPrintSignInWindow(info, list);
+    if (targetBtn) {
+      if (targetBtn.tagName === 'BUTTON') targetBtn.disabled = false;
+      targetBtn.innerHTML = originalHtml;
     }
   }
 }
 
-// 🌟 開啟獨立 A4 列印與預覽視窗 (可 Ctrl+P 完美列印) 🌟
+// 🌟 開啟獨立 A4 列印與預覽視窗 (帶上場次 ID，跨裝置皆可同步最新名單) 🌟
 function openPrintSignInWindow(eventInfo, attendeeList) {
+  const info = eventInfo || {};
   try {
     const payload = {
-      eventInfo: eventInfo || {},
+      eventInfo: info,
       attendees: Array.isArray(attendeeList) ? attendeeList : [],
       updatedAt: Date.now()
     };
@@ -335,11 +340,13 @@ function openPrintSignInWindow(eventInfo, attendeeList) {
   } catch (e) {
     console.warn("無法存入 localStorage:", e);
   }
-  window.open('print_signin.html', '_blank');
+  const url = info.id ? `print_signin.html?e=${encodeURIComponent(info.id)}` : 'print_signin.html';
+  window.open(url, '_blank');
 }
 
 // 導出供全站全域調用
 if (typeof window !== 'undefined') {
+  window.SIGNIN_PDF_API_URL = SIGNIN_PDF_API_URL;
   window.generateUniversalSignInHtml = generateUniversalSignInHtml;
   window.downloadUniversalSignInPdf = downloadUniversalSignInPdf;
   window.openPrintSignInWindow = openPrintSignInWindow;

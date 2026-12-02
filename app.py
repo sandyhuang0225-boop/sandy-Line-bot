@@ -6,7 +6,7 @@ import random
 import threading
 import calendar
 from datetime import datetime, timedelta
-from flask import Flask, request, abort, render_template_string, jsonify, send_file
+from flask import Flask, request, abort, render_template_string, jsonify, send_file, Response
 from linebot import LineBotApi, WebhookHandler
 from linebot.exceptions import InvalidSignatureError
 from linebot.models import (
@@ -2361,6 +2361,144 @@ def api_rtd_delete():
 
 # ==================== 諾華 通用醫學會議系統 (meeting.html) 雲端連動 API ====================
 
+# ==================== 🌟 2026–2030+ 通用醫學會議系統核心 (永久圖庫 / 跨年場次 / 即時真 PDF) 🌟 ====================
+_MEETING_IMAGE_CACHE = {}
+
+
+def _compress_image_to_jpeg(img_bytes, max_dim=1400, quality=80):
+    """將上傳圖片自動校正方向並壓縮為高畫質 JPEG，確保永久存入 Google 試算表且手機秒開。"""
+    import io
+    from PIL import Image, ImageOps
+    try:
+        im = Image.open(io.BytesIO(img_bytes))
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ('RGBA', 'LA', 'P'):
+            bg = Image.new('RGB', im.size, (255, 255, 255))
+            if im.mode == 'P':
+                im = im.convert('RGBA')
+            bg.paste(im, mask=im.split()[-1] if im.mode in ('RGBA', 'LA') else None)
+            im = bg
+        elif im.mode != 'RGB':
+            im = im.convert('RGB')
+        im.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        im.save(out, format='JPEG', quality=quality, optimize=True)
+        res = out.getvalue()
+        # 若仍超過 380KB，進一步適度壓縮確保儲存格數精簡快速
+        if len(res) > 380000:
+            im.thumbnail((1100, 1100), Image.Resampling.LANCZOS)
+            out2 = io.BytesIO()
+            im.save(out2, format='JPEG', quality=68, optimize=True)
+            res = out2.getvalue()
+        return res, 'image/jpeg'
+    except Exception as e:
+        print("圖片壓縮略過，保留原檔:", e)
+        return img_bytes, 'image/jpeg'
+
+
+def _save_image_permanently(img_bytes, sh=None):
+    """將圖片永久存入 Google 試算表分頁 'RTD_圖片永久庫' (跨年、重啟永不破圖) 並快取於本機與記憶體。"""
+    import base64
+    import uuid
+    jpeg_bytes, mime_type = _compress_image_to_jpeg(img_bytes)
+    img_id = f"img_{datetime.now().strftime('%Y%m%d')}_{uuid.uuid4().hex[:8]}"
+
+    # 1. 記憶體與本機磁碟快取
+    _MEETING_IMAGE_CACHE[img_id] = (jpeg_bytes, mime_type)
+    try:
+        upload_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'static', 'uploads')
+        os.makedirs(upload_dir, exist_ok=True)
+        with open(os.path.join(upload_dir, f"{img_id}.jpg"), 'wb') as f_out:
+            f_out.write(jpeg_bytes)
+    except Exception as disk_err:
+        print("本機快取圖檔略過:", disk_err)
+
+    # 2. 永久寫入 Google Sheet 'RTD_圖片永久庫' (每格 45,000 字元分段，符合 50,000 上限)
+    try:
+        sheet_handle = sh or get_spreadsheet()
+        if sheet_handle:
+            b64_str = base64.b64encode(jpeg_bytes).decode('ascii')
+            chunk_size = 45000
+            chunks = [b64_str[i:i + chunk_size] for i in range(0, len(b64_str), chunk_size)]
+            need_cols = max(15, len(chunks) + 4)
+            try:
+                ws_img = sheet_handle.worksheet('RTD_圖片永久庫')
+                if ws_img.col_count < need_cols:
+                    ws_img.resize(cols=need_cols)
+            except Exception:
+                ws_img = sheet_handle.add_worksheet(title='RTD_圖片永久庫', rows=200, cols=need_cols)
+                ws_img.append_row(['圖片ID', 'MIME', '建立時間', '區塊1', '區塊2', '區塊3', '區塊4', '區塊5', '區塊6', '區塊7', '區塊8'])
+            now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            ws_img.append_row([img_id, mime_type, now_str] + chunks)
+    except Exception as gs_err:
+        print("永久圖庫寫入 Google Sheet 失敗:", gs_err)
+
+    return f"https://sandy-line-bot.onrender.com/api/meeting/image/{img_id}"
+
+
+@app.route("/api/meeting/image/<img_id>", methods=['GET', 'OPTIONS'])
+def api_meeting_get_image(img_id):
+    """從記憶體 / 磁碟 / Google 試算表永久圖庫讀取議程或菜單圖片，伺服器重啟也能永久顯示。"""
+    if request.method == 'OPTIONS':
+        resp = jsonify({'status': 'ok'})
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        return resp
+    import base64
+    safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '', img_id or '')
+    if not safe_id:
+        return Response("Invalid image id", status=400)
+
+    # 1. 記憶體快取
+    if safe_id in _MEETING_IMAGE_CACHE:
+        data_bytes, mime_type = _MEETING_IMAGE_CACHE[safe_id]
+        resp = Response(data_bytes, mimetype=mime_type)
+        resp.headers['Cache-Control'] = 'public, max-age=31536000'
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        return resp
+
+    # 2. 本機磁碟快取
+    upload_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'static', 'uploads')
+    local_path = os.path.join(upload_dir, f"{safe_id}.jpg")
+    if os.path.exists(local_path):
+        try:
+            with open(local_path, 'rb') as f_in:
+                data_bytes = f_in.read()
+            _MEETING_IMAGE_CACHE[safe_id] = (data_bytes, 'image/jpeg')
+            resp = Response(data_bytes, mimetype='image/jpeg')
+            resp.headers['Cache-Control'] = 'public, max-age=31536000'
+            resp.headers['Access-Control-Allow-Origin'] = '*'
+            return resp
+        except Exception:
+            pass
+
+    # 3. 雲端 Google 試算表 'RTD_圖片永久庫' 還原
+    try:
+        sh = get_spreadsheet()
+        if sh:
+            ws_img = sh.worksheet('RTD_圖片永久庫')
+            rows = ws_img.get_all_values()
+            for r in rows[1:]:
+                if len(r) >= 4 and r[0].strip() == safe_id:
+                    mime_type = r[1].strip() or 'image/jpeg'
+                    b64_joined = ''.join(r[3:])
+                    data_bytes = base64.b64decode(b64_joined)
+                    _MEETING_IMAGE_CACHE[safe_id] = (data_bytes, mime_type)
+                    try:
+                        os.makedirs(upload_dir, exist_ok=True)
+                        with open(local_path, 'wb') as f_out:
+                            f_out.write(data_bytes)
+                    except Exception:
+                        pass
+                    resp = Response(data_bytes, mimetype=mime_type)
+                    resp.headers['Cache-Control'] = 'public, max-age=31536000'
+                    resp.headers['Access-Control-Allow-Origin'] = '*'
+                    return resp
+    except Exception as e:
+        print(f"從永久圖庫載入 {safe_id} 失敗:", e)
+
+    return Response("Image not found", status=404)
+
+
 @app.route("/api/meeting/upload_image", methods=['POST', 'OPTIONS'])
 def api_meeting_upload_image():
     if request.method == 'OPTIONS':
@@ -2372,35 +2510,20 @@ def api_meeting_upload_image():
     try:
         data = request.get_json(silent=True) or {}
         img_b64 = data.get('image', '')
-        filename = data.get('filename', '')
-        
         import base64
-        import uuid
-        upload_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'static', 'uploads')
-        os.makedirs(upload_dir, exist_ok=True)
-
-        if not filename:
-            filename = f"img_{uuid.uuid4().hex[:12]}.jpg"
-        else:
-            filename = f"{uuid.uuid4().hex[:6]}_{filename}"
 
         if 'file' in request.files:
-            f = request.files['file']
-            save_path = os.path.join(upload_dir, filename)
-            f.save(save_path)
+            img_bytes = request.files['file'].read()
         elif img_b64:
             if ',' in img_b64:
                 img_b64 = img_b64.split(',', 1)[1]
             img_bytes = base64.b64decode(img_b64)
-            save_path = os.path.join(upload_dir, filename)
-            with open(save_path, 'wb') as f_out:
-                f_out.write(img_bytes)
         else:
             resp = jsonify({'status': 'error', 'message': '無圖片資料'})
             resp.headers['Access-Control-Allow-Origin'] = '*'
             return resp, 400
 
-        public_url = f"https://sandy-line-bot.onrender.com/static/uploads/{filename}"
+        public_url = _save_image_permanently(img_bytes)
         resp = jsonify({'status': 'ok', 'url': public_url})
         resp.headers['Access-Control-Allow-Origin'] = '*'
         return resp
@@ -2410,42 +2533,187 @@ def api_meeting_upload_image():
         return resp, 500
 
 
+def _normalize_event_id(event_id):
+    eid = str(event_id or '').strip()
+    if eid and '6124' in eid:
+        eid = eid.replace('6124', '1204')
+    return eid
+
+
 def get_event_sheet_name(event_id, title, date=''):
+    """產生跨年度不撞名的 Google 試算表專屬分頁名稱 (保留既有的 2026/12/04 基隆長庚分頁相容)。"""
+    eid = _normalize_event_id(event_id)
+    # 完整相容現有 2026/12/04 基隆長庚已報名分頁
+    if eid in ('event_1204_1317', '1204_cgmh'):
+        return 'RTD_1204_基隆長庚_簽到名冊'
+
+    yr_two = ''
     d_num = ''
-    # 優先正規分析 月 與 日 (如 12月4日, 12/04, 2026-12-04)
-    m = re.search(r'(\d{1,2})[月/\-](\d{1,2})', date or '')
-    if m:
-        try:
-            mon = int(m.group(1))
-            day = int(m.group(2))
+    # 優先解析完整西元年+月+日 (如 2026年12月3日, 2027/05/18, 2028-12-04)
+    m_full = re.search(r'(20\d{2})\s*[年/\-\.]\s*(\d{1,2})\s*[月/\-\.]\s*(\d{1,2})', date or '')
+    if m_full:
+        yr_two = m_full.group(1)[-2:]
+        mon, day = int(m_full.group(2)), int(m_full.group(3))
+        if 1 <= mon <= 12 and 1 <= day <= 31:
+            d_num = f"{yr_two}{mon:02d}{day:02d}"
+    else:
+        m_md = re.search(r'(\d{1,2})\s*[月/\-\.]\s*(\d{1,2})', date or '')
+        if m_md:
+            mon, day = int(m_md.group(1)), int(m_md.group(2))
             if 1 <= mon <= 12 and 1 <= day <= 31:
-                d_num = f"{mon:02d}{day:02d}"
-        except Exception:
-            pass
+                yr_two = str(datetime.now().year)[-2:]
+                d_num = f"{yr_two}{mon:02d}{day:02d}"
 
     if not d_num:
-        m_id = re.search(r'(\d{4})', event_id or '')
-        if m_id:
-            d_num = m_id.group(1)
+        m_id8 = re.search(r'(20\d{6})', eid or '')
+        if m_id8:
+            d_num = m_id8.group(1)[2:]
+        else:
+            m_id4 = re.search(r'(\d{4})', eid or '')
+            if m_id4:
+                d_num = f"{str(datetime.now().year)[-2:]}{m_id4.group(1)}"
+            else:
+                d_num = datetime.now().strftime('%y%m%d')
 
-    if not d_num or d_num.startswith('6'):
-        if '12' in (date or '') and '4' in (date or ''):
-            d_num = '1204'
-        elif not d_num:
-            d_num = '1204'
-
-    hospitals = ['基隆長庚', '汐止國泰', '三總松山', '三總基隆', '三軍總醫院', '三總', '台北榮總', '台大醫院', '馬偕醫院']
+    hospitals = [
+        '基隆長庚', '汐止國泰', '三總松山', '三總基隆', '三軍總醫院', '三總',
+        '台北榮總', '北榮', '台大醫院', '台大', '馬偕醫院', '馬偕',
+        '林口長庚', '長庚', '北醫', '萬芳', '雙和', '亞東', '新光', '慈濟', '國泰'
+    ]
     h_tag = ''
     for h in hospitals:
-        if h in (title or '') or h in (event_id or ''):
+        if h in (title or '') or h in (eid or ''):
             h_tag = h
             break
     if not h_tag:
         clean_title = re.sub(r'[^\w\u4e00-\u9fff]', '', title or '')
         h_tag = clean_title[:6] if clean_title else '研討會'
 
+    # 若場次 ID 末端有 4 碼識別碼，保留彈性不超過 30 字元
     sheet_name = f"RTD_{d_num}_{h_tag}_簽到名冊"
     return sheet_name[:30]
+
+
+def _load_event_and_attendees(sh, event_id=''):
+    """統一從 Google 試算表載入單一場次的活動設定與即時名單 (供名冊 API 與真 PDF API 共用，確保 100% 一致)。"""
+    eid = _normalize_event_id(event_id)
+    event_info = None
+    all_events = []
+
+    if sh:
+        try:
+            ws_cfg = sh.worksheet('RTD_通用會議活動設定')
+            rows = ws_cfg.get_all_values()
+            for r in rows[1:]:
+                if not r or not r[0].strip():
+                    continue
+                row_eid = _normalize_event_id(r[0])
+                ev_obj = None
+                if len(r) >= 9 and r[8].strip():
+                    try:
+                        ev_obj = json.loads(r[8])
+                    except Exception:
+                        ev_obj = None
+                if not isinstance(ev_obj, dict):
+                    ev_obj = {
+                        'id': row_eid,
+                        'badge': r[1].strip() if len(r) > 1 else '',
+                        'title': r[2].strip() if len(r) > 2 else '醫學會議',
+                        'date': r[3].strip() if len(r) > 3 else '',
+                        'time': r[4].strip() if len(r) > 4 else '',
+                        'venue': r[5].strip() if len(r) > 5 else '',
+                        'mealMode': r[6].strip() if len(r) > 6 else 'TABLE',
+                    }
+                else:
+                    ev_obj['id'] = row_eid
+                all_events.append(ev_obj)
+                if eid and row_eid == eid:
+                    event_info = ev_obj
+        except Exception as e:
+            print("讀取活動設定失敗:", e)
+
+    # 若未指定 event_id，預設選最新建立的活動
+    if not event_info and not eid and all_events:
+        event_info = all_events[-1]
+        eid = event_info.get('id', '')
+
+    # 若為既有的 12/04 基隆長庚但尚未在表內，提供安全基本資訊
+    if not event_info and eid == 'event_1204_1317':
+        event_info = {
+            'id': 'event_1204_1317',
+            'badge': '12月乳癌研討會',
+            'title': '基隆長庚乳癌研討會 From Shared Decision to Long-Term Confidence',
+            'date': '2026年12月4日（五）',
+            'time': '18:30-20:30',
+            'venue': '青樓中式餐酒館（台北市松山區八德路四段512-1號）',
+            'sheetTab': 'RTD_1204_基隆長庚_簽到名冊'
+        }
+    elif not event_info:
+        event_info = {
+            'id': eid or 'meeting',
+            'title': '醫學會議研討會 (RTD)',
+            'date': f"{datetime.now().year}年",
+            'time': '18:30-20:30',
+            'venue': '待定'
+        }
+
+    event_title = event_info.get('title', '')
+    event_date = event_info.get('date', '')
+    dedicated_tab_name = event_info.get('sheetTab') or get_event_sheet_name(eid, event_title, event_date)
+
+    attendees = []
+    loaded_from_dedicated = False
+    if sh and dedicated_tab_name:
+        try:
+            ws_ded = sh.worksheet(dedicated_tab_name)
+            rows = ws_ded.get_all_values()
+            for idx, r in enumerate(rows[1:]):
+                if len(r) >= 7 and r[6].strip():
+                    attendees.append({
+                        'eventId': eid,
+                        'eventTitle': event_title,
+                        'id': r[0].strip() if (len(r) > 0 and r[0].strip()) else (idx + 1),
+                        'time': r[1] if len(r) > 1 else '',
+                        'city': r[2].strip() if (len(r) > 2 and r[2].strip()) else '台北市',
+                        'hospital': r[3].strip() if len(r) > 3 else '',
+                        'dept': r[4].strip() if len(r) > 4 else '',
+                        'title': r[5].strip() if (len(r) > 5 and r[5].strip()) else '醫師',
+                        'name': r[6].strip() if len(r) > 6 else '',
+                        'mealChoice': r[7].strip() if len(r) > 7 else '出席',
+                        'drink': r[8].strip() if len(r) > 8 else '',
+                        'dietNotes': r[9].strip() if len(r) > 9 else ''
+                    })
+            loaded_from_dedicated = True
+        except Exception as e_ded:
+            print(f"嘗試讀取專屬分頁 {dedicated_tab_name} 未果，退回通用名冊:", e_ded)
+
+    if sh and not loaded_from_dedicated:
+        try:
+            ws_att = sh.worksheet('RTD_通用會議報名名冊')
+            rows = ws_att.get_all_values()
+            for idx, r in enumerate(rows[1:]):
+                if len(r) >= 9 and r[8].strip():
+                    row_eid = _normalize_event_id(r[0])
+                    matched = (not eid) or (row_eid == eid)
+                    if matched:
+                        attendees.append({
+                            'eventId': row_eid,
+                            'eventTitle': r[1] if len(r) > 1 else event_title,
+                            'id': r[2].strip() if (len(r) > 2 and r[2].strip()) else (idx + 1),
+                            'time': r[3] if len(r) > 3 else '',
+                            'city': r[4].strip() if (len(r) > 4 and r[4].strip()) else '台北市',
+                            'hospital': r[5].strip() if len(r) > 5 else '',
+                            'dept': r[6].strip() if len(r) > 6 else '',
+                            'title': r[7].strip() if (len(r) > 7 and r[7].strip()) else '醫師',
+                            'name': r[8].strip() if len(r) > 8 else '',
+                            'mealChoice': r[9].strip() if len(r) > 9 else '出席',
+                            'drink': r[10].strip() if len(r) > 10 else '',
+                            'dietNotes': r[11].strip() if len(r) > 11 else ''
+                        })
+        except Exception as e_att:
+            print("讀取通用名冊失敗:", e_att)
+
+    return event_info, attendees, dedicated_tab_name
 
 
 @app.route("/api/meeting/save_event", methods=['POST', 'OPTIONS'])
@@ -2458,12 +2726,13 @@ def api_meeting_save_event():
         return resp
     try:
         ev = request.get_json(force=True) or {}
-        event_id = str(ev.get('id', '')).strip()
+        event_id = _normalize_event_id(ev.get('id', ''))
         if not event_id:
             resp = jsonify({'status': 'error', 'message': '活動 ID 不得為空'})
             resp.headers['Access-Control-Allow-Origin'] = '*'
             return resp, 400
 
+        ev['id'] = event_id
         badge = str(ev.get('badge', '')).strip()
         title = str(ev.get('title', '')).strip()
         date = str(ev.get('date', '')).strip()
@@ -2472,73 +2741,95 @@ def api_meeting_save_event():
         meal_mode = str(ev.get('mealMode', 'TABLE')).strip()
         now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
-        # 存入 Google Sheet 'RTD_通用會議活動設定'
-        # 關鍵防護：將龐大的 base64 圖片轉存為伺服器實體圖檔，避免塞爆 Google Sheet 單一儲存格 50,000 字元上限
+        sh = get_spreadsheet()
+
+        # 關鍵防護：若收到 base64 圖片，自動轉存至 Google 試算表「RTD_圖片永久庫」
         ev_for_sheet = dict(ev)
+        # 避免把 attendees 陣列重複塞入活動設定 JSON 導致超出 50,000 字元
+        ev_for_sheet.pop('attendees', None)
         import base64
-        import uuid
-        upload_dir = os.path.join(os.path.abspath(os.path.dirname(__file__)), 'static', 'uploads')
-        os.makedirs(upload_dir, exist_ok=True)
 
         for img_key in ['agendaImgUrl', 'menuImgUrl']:
             val = ev_for_sheet.get(img_key, '')
             if isinstance(val, str) and val.startswith('data:image'):
                 try:
-                    header, b64_str = val.split(',', 1)
+                    _, b64_str = val.split(',', 1)
                     img_bytes = base64.b64decode(b64_str)
-                    ext = 'png' if 'png' in header else 'jpg'
-                    fname = f"{img_key}_{uuid.uuid4().hex[:8]}.{ext}"
-                    fpath = os.path.join(upload_dir, fname)
-                    with open(fpath, 'wb') as f_out:
-                        f_out.write(img_bytes)
-                    public_img_url = f"https://sandy-line-bot.onrender.com/static/uploads/{fname}"
+                    public_img_url = _save_image_permanently(img_bytes, sh=sh)
                     ev_for_sheet[img_key] = public_img_url
                     ev[img_key] = public_img_url
                 except Exception as img_err:
                     print(f"Image save error for {img_key}:", img_err)
                     ev_for_sheet[img_key] = ''
 
-        json_payload = json.dumps(ev_for_sheet, ensure_ascii=False)
-        if len(json_payload) > 45000:
-            ev_for_sheet['agendaImgUrl'] = ''
-            ev_for_sheet['menuImgUrl'] = ''
-            json_payload = json.dumps(ev_for_sheet, ensure_ascii=False)
-
-        sh = get_spreadsheet()
         dedicated_tab_name = ''
         if sh:
             try:
                 ws_cfg = sh.worksheet('RTD_通用會議活動設定')
             except Exception:
-                ws_cfg = sh.add_worksheet(title='RTD_通用會議活動設定', rows=50, cols=10)
+                ws_cfg = sh.add_worksheet(title='RTD_通用會議活動設定', rows=100, cols=10)
                 ws_cfg.append_row(['場次ID', '活動標籤', '活動名稱', '會議日期', '會議時間', '會議地點', '供餐型態', '更新時間', '活動設定JSON'])
 
-            row_data = [event_id, badge, title, date, time_str, venue, meal_mode, now_str, json_payload]
             rows = ws_cfg.get_all_values()
             matched_idx = None
+            existing_tab = ''
             for idx, r in enumerate(rows):
-                if idx > 0 and r[0].strip() == event_id:
+                if idx > 0 and _normalize_event_id(r[0]) == event_id:
                     matched_idx = idx + 1
+                    if len(r) >= 9 and r[8].strip():
+                        try:
+                            old_json = json.loads(r[8])
+                            existing_tab = old_json.get('sheetTab', '')
+                        except Exception:
+                            pass
                     break
-            
+
+            # 確保每個場次綁定唯一專屬 Google Sheet 分頁名稱 (跨年度永不撞名)
+            dedicated_tab_name = existing_tab or ev_for_sheet.get('sheetTab') or get_event_sheet_name(event_id, title, date)
+            # 若此分頁名稱已被「不同場次ID」佔用，自動加上事件尾碼區隔
+            if not existing_tab and dedicated_tab_name:
+                used_tabs = set()
+                for idx, r in enumerate(rows):
+                    if idx > 0 and _normalize_event_id(r[0]) != event_id and len(r) >= 9 and r[8].strip():
+                        try:
+                            used_tabs.add(json.loads(r[8]).get('sheetTab', ''))
+                        except Exception:
+                            pass
+                if dedicated_tab_name in used_tabs:
+                    suffix = event_id.split('_')[-1][-4:]
+                    dedicated_tab_name = f"{dedicated_tab_name[:25]}_{suffix}"[:30]
+
+            ev_for_sheet['sheetTab'] = dedicated_tab_name
+            json_payload = json.dumps(ev_for_sheet, ensure_ascii=False)
+            if len(json_payload) > 45000:
+                ev_for_sheet['agendaImgUrl'] = ''
+                ev_for_sheet['menuImgUrl'] = ''
+                json_payload = json.dumps(ev_for_sheet, ensure_ascii=False)
+
+            row_data = [event_id, badge, title, date, time_str, venue, meal_mode, now_str, json_payload]
             if matched_idx:
                 ws_cfg.update(values=[row_data], range_name=f'A{matched_idx}:I{matched_idx}', value_input_option='USER_ENTERED')
             else:
                 ws_cfg.append_row(row_data)
 
-            # 🌟 每場活動自動在 Google 試算表建立該場專屬獨立 Sheet (例如 RTD_1204_基隆長庚_簽到名冊) 🌟
-            dedicated_tab_name = get_event_sheet_name(event_id, title, date)
+            # 建立該場次專屬獨立分頁
             if dedicated_tab_name:
                 try:
                     sh.worksheet(dedicated_tab_name)
                 except Exception:
                     try:
-                        ws_dedicated = sh.add_worksheet(title=dedicated_tab_name, rows=50, cols=10)
+                        ws_dedicated = sh.add_worksheet(title=dedicated_tab_name, rows=80, cols=10)
                         ws_dedicated.append_row(['No', '填表時間', '縣市', '服務醫院/機構', '科別/單位', '職稱', '姓名', '主餐選擇', '飲品選擇', '特殊飲食備註'])
                     except Exception as ws_err:
                         print(f"建立專屬分頁失敗 ({dedicated_tab_name}):", ws_err)
 
-        resp = jsonify({'status': 'ok', 'message': '活動設定已成功同步存入 Google 試算表！', 'sheet_tab': dedicated_tab_name})
+        resp = jsonify({
+            'status': 'ok',
+            'message': '活動設定已成功同步存入 Google 試算表！',
+            'sheet_tab': dedicated_tab_name,
+            'agendaImgUrl': ev_for_sheet.get('agendaImgUrl', ''),
+            'menuImgUrl': ev_for_sheet.get('menuImgUrl', '')
+        })
         resp.headers['Access-Control-Allow-Origin'] = '*'
         return resp
     except Exception as e:
@@ -2566,15 +2857,13 @@ def api_meeting_events():
                     if len(r) >= 9 and r[8].strip():
                         try:
                             ev = json.loads(r[8])
-                            # 確保長庚場次或舊死鏈自動映射至持久性 assets 路徑
-                            if '1204' in ev.get('id', '') or ev.get('id') == 'event_1204_1317':
+                            eid = _normalize_event_id(ev.get('id', '') or r[0])
+                            ev['id'] = eid
+                            # 僅針對既有的 2026/12/04 基隆長庚保留 assets 靜態圖，絕不干擾未來 2027/2028+ 任何新場次
+                            if eid == 'event_1204_1317':
                                 ev['agendaImgUrl'] = 'assets/cgmh_1204_agenda.jpg'
                                 ev['menuImgUrl'] = 'assets/cgmh_1204_menu.jpg'
-                            events[ev['id']] = ev
-                            # 相容處理：若 event_id 含 1204，同時映射 6124，避免先前發出的舊連結失效
-                            if '1204' in ev['id']:
-                                legacy_id = ev['id'].replace('1204', '6124')
-                                events[legacy_id] = ev
+                            events[eid] = ev
                         except Exception:
                             pass
             except Exception:
@@ -2599,7 +2888,7 @@ def api_meeting_register():
         return resp
     try:
         data = request.get_json(force=True) or {}
-        event_id = str(data.get('eventId', '1204_table')).strip()
+        event_id = _normalize_event_id(data.get('eventId', ''))
         event_title = str(data.get('eventTitle', '醫學會議')).strip()
         name = str(data.get('name', '')).strip()
         if not name:
@@ -2623,44 +2912,47 @@ def api_meeting_register():
             try:
                 ws_att = sh.worksheet('RTD_通用會議報名名冊')
             except Exception:
-                ws_att = sh.add_worksheet(title='RTD_通用會議報名名冊', rows=100, cols=12)
+                ws_att = sh.add_worksheet(title='RTD_通用會議報名名冊', rows=200, cols=12)
                 ws_att.append_row(['場次ID', '活動名稱', '序號', '填表時間', '縣市', '服務醫院/機構', '科別/單位', '職稱', '姓名', '用餐型態/主餐', '佐餐飲品', '特殊飲食備註'])
-            
+
             rows = ws_att.get_all_values()
             next_no = len(rows)
             row_data = [event_id, event_title, next_no, now_str, city, hospital, dept, title, name, meal_choice, drink, diet_notes]
             ws_att.append_row(row_data)
 
-            # 🌟 同步寫入該場次專屬 Google Sheet 獨立頁籤 (如 RTD_1204_基隆長庚_簽到名冊) 🌟
+            # 同步寫入該場次專屬 Google Sheet 獨立分頁
             event_date = ''
+            saved_sheet_tab = ''
             try:
                 ws_cfg = sh.worksheet('RTD_通用會議活動設定')
                 for cfg_r in ws_cfg.get_all_values()[1:]:
-                    if cfg_r[0].strip() == event_id and len(cfg_r) > 3:
-                        event_date = cfg_r[3].strip()
+                    if _normalize_event_id(cfg_r[0]) == event_id:
+                        if len(cfg_r) > 3:
+                            event_date = cfg_r[3].strip()
+                        if len(cfg_r) >= 9 and cfg_r[8].strip():
+                            try:
+                                saved_sheet_tab = json.loads(cfg_r[8]).get('sheetTab', '')
+                            except Exception:
+                                pass
                         break
             except Exception:
                 pass
 
-            dedicated_tab_name = get_event_sheet_name(event_id, event_title, event_date)
+            dedicated_tab_name = saved_sheet_tab or get_event_sheet_name(event_id, event_title, event_date)
             if dedicated_tab_name:
                 try:
                     try:
                         ws_ded = sh.worksheet(dedicated_tab_name)
                     except Exception:
-                        ws_ded = sh.add_worksheet(title=dedicated_tab_name, rows=50, cols=10)
+                        ws_ded = sh.add_worksheet(title=dedicated_tab_name, rows=80, cols=10)
                         ws_ded.append_row(['No', '填表時間', '縣市', '服務醫院/機構', '科別/單位', '職稱', '姓名', '主餐選擇', '飲品選擇', '特殊飲食備註'])
-                    
+
                     ded_rows = ws_ded.get_all_values()
                     ded_no = len(ded_rows)
                     ded_row_data = [str(ded_no), now_str, city, hospital, dept, title, name, meal_choice, drink, diet_notes]
                     ws_ded.append_row(ded_row_data)
                 except Exception as e_ded:
                     print(f"寫入專屬分頁失敗 ({dedicated_tab_name}):", e_ded)
-
-        # 依 Sandy 指示停用：避免租賃管家與公司 RTD 業務混淆，報名名冊由線上系統與 Google 試算表直接查看
-        # 不再發送 LINE 推播小卡至 Sandy 的宅安心管理
-        pass
 
         resp = jsonify({'status': 'ok', 'message': '報名成功且已同步 Google 試算表！', 'id': next_no})
         resp.headers['Access-Control-Allow-Origin'] = '*'
@@ -2680,88 +2972,69 @@ def api_meeting_attendees():
         resp.headers['Access-Control-Allow-Headers'] = 'Content-Type'
         return resp
     try:
-        event_id = request.args.get('e', '').strip()
+        event_id = _normalize_event_id(request.args.get('e', ''))
         sh = get_spreadsheet()
-        attendees = []
-        if sh:
-            # 優先從該活動的「專屬獨立分頁」讀取（Sandy 直接在該分頁刪除或修改，網頁立即同步更新）
-            event_title = ''
-            event_date = ''
-            try:
-                ws_cfg = sh.worksheet('RTD_通用會議活動設定')
-                for r in ws_cfg.get_all_values()[1:]:
-                    if not event_id or r[0].strip() == event_id or ('1204' in event_id and '1204' in r[0]):
-                        event_title = r[2].strip() if len(r) > 2 else ''
-                        event_date = r[3].strip() if len(r) > 3 else ''
-                        break
-            except Exception:
-                pass
-
-            dedicated_tab_name = get_event_sheet_name(event_id, event_title, event_date)
-            loaded_from_dedicated = False
-
-            if dedicated_tab_name:
-                try:
-                    ws_ded = sh.worksheet(dedicated_tab_name)
-                    rows = ws_ded.get_all_values()
-                    for idx, r in enumerate(rows[1:]):
-                        if len(r) >= 7 and r[6].strip():
-                            attendees.append({
-                                'eventId': event_id,
-                                'eventTitle': event_title,
-                                'id': r[0] if (len(r) > 0 and r[0].strip()) else (idx + 1),
-                                'time': r[1] if len(r) > 1 else '',
-                                'city': r[2] if (len(r) > 2 and r[2].strip()) else '台北市',
-                                'hospital': r[3] if len(r) > 3 else '',
-                                'dept': r[4] if len(r) > 4 else '',
-                                'title': r[5] if len(r) > 5 else '醫師',
-                                'name': r[6] if len(r) > 6 else '',
-                                'mealChoice': r[7] if len(r) > 7 else '出席',
-                                'drink': r[8] if len(r) > 8 else '',
-                                'dietNotes': r[9] if len(r) > 9 else ''
-                            })
-                    loaded_from_dedicated = True
-                except Exception as e_ded:
-                    print(f"嘗試讀取專屬分頁 {dedicated_tab_name} 未果，退回通用名冊:", e_ded)
-
-            # 若專屬分頁不存在，才退回通用名冊讀取
-            if not loaded_from_dedicated:
-                try:
-                    ws_att = sh.worksheet('RTD_通用會議報名名冊')
-                    rows = ws_att.get_all_values()
-                    for idx, r in enumerate(rows[1:]):
-                        if len(r) >= 9 and r[8].strip():
-                            matched = False
-                            if not event_id:
-                                matched = True
-                            elif r[0].strip() == event_id:
-                                matched = True
-                            elif ('1204' in event_id or '6124' in event_id) and ('1204' in r[0] or '6124' in r[0]):
-                                matched = True
-                            
-                            if matched:
-                                attendees.append({
-                                    'eventId': r[0] if len(r) > 0 else '',
-                                    'eventTitle': r[1] if len(r) > 1 else '',
-                                    'id': r[2] if (len(r) > 2 and r[2].strip()) else (idx + 1),
-                                    'time': r[3] if len(r) > 3 else '',
-                                    'city': r[4] if (len(r) > 4 and r[4].strip()) else '台北市',
-                                    'hospital': r[5] if len(r) > 5 else '',
-                                    'dept': r[6] if len(r) > 6 else '',
-                                    'title': r[7] if len(r) > 7 else '醫師',
-                                    'name': r[8] if len(r) > 8 else '',
-                                    'mealChoice': r[9] if len(r) > 9 else '出席',
-                                    'drink': r[10] if len(r) > 10 else '',
-                                    'dietNotes': r[11] if len(r) > 11 else ''
-                                })
-                except Exception:
-                    pass
-
-        resp = jsonify({'status': 'ok', 'attendees': attendees})
+        event_info, attendees, _ = _load_event_and_attendees(sh, event_id)
+        resp = jsonify({'status': 'ok', 'event': event_info, 'attendees': attendees})
         resp.headers['Access-Control-Allow-Origin'] = '*'
         return resp
     except Exception as e:
         resp = jsonify({'status': 'error', 'message': str(e), 'attendees': []})
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        return resp, 500
+
+
+@app.route("/api/meeting/signin_pdf", methods=['GET', 'POST', 'OPTIONS'])
+def api_meeting_signin_pdf():
+    """🌟 通用雲端即時簽到表 PDF 生成 API (支援所有 2026–2030+ 場次，手機/電腦/7-11 ibon 一鍵秒下載) 🌟"""
+    if request.method == 'OPTIONS':
+        resp = jsonify({'status': 'ok'})
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        resp.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        resp.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+        return resp
+    try:
+        import math
+        from urllib.parse import quote
+        from signin_pdf_builder import build_signin_pdf
+
+        if request.method == 'POST':
+            payload = request.get_json(force=True) or {}
+            event_info = payload.get('eventInfo') or {}
+            attendees = payload.get('attendees') or []
+            eid = _normalize_event_id(event_info.get('id', ''))
+        else:
+            eid = _normalize_event_id(request.args.get('e', ''))
+            sh = get_spreadsheet()
+            event_info, attendees, _ = _load_event_and_attendees(sh, eid)
+            eid = event_info.get('id', eid or 'meeting')
+
+        rows_per_page = 22
+        blank_pages = 2
+        pdf_bytes = build_signin_pdf(event_info, attendees, rows_per_page=rows_per_page, blank_backup_pages=blank_pages)
+
+        total_pages = max(1, math.ceil(len(attendees) / rows_per_page)) + blank_pages
+        raw_title = str(event_info.get('title') or '諾華醫學研討會').strip()
+        safe_title = re.sub(r'[\\/:*?"<>|\r\n]+', '_', raw_title)[:28].strip('_') or '諾華醫學研討會'
+        date_digits = ''
+        m_full = re.search(r'(20\d{2})\s*[年/\-\.]\s*(\d{1,2})\s*[月/\-\.]\s*(\d{1,2})', str(event_info.get('date') or ''))
+        if m_full:
+            date_digits = f"{m_full.group(1)}{int(m_full.group(2)):02d}{int(m_full.group(3)):02d}_"
+
+        utf8_filename = f"{date_digits}{safe_title}_簽到表(完整{total_pages}頁含備用).pdf"
+        ascii_filename = f"Novartis_SignIn_{re.sub(r'[^a-zA-Z0-9_\-]', '_', eid or 'meeting')}.pdf"
+        disposition = 'inline' if request.args.get('inline') == '1' else 'attachment'
+
+        resp = Response(pdf_bytes, mimetype='application/pdf')
+        resp.headers['Content-Disposition'] = f"{disposition}; filename=\"{ascii_filename}\"; filename*=UTF-8''{quote(utf8_filename)}"
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+        resp.headers['Access-Control-Allow-Origin'] = '*'
+        resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition'
+        return resp
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        resp = jsonify({'status': 'error', 'message': f'PDF 生成失敗: {str(e)}'})
         resp.headers['Access-Control-Allow-Origin'] = '*'
         return resp, 500
 
@@ -2776,26 +3049,50 @@ def api_meeting_delete_attendee():
         return resp
     try:
         data = request.get_json(force=True) or {}
-        event_id = str(data.get('eventId', '')).strip()
+        event_id = _normalize_event_id(data.get('eventId', ''))
         row_id = str(data.get('id', '')).strip()
         name = str(data.get('name', '')).strip()
 
         sh = get_spreadsheet()
         if sh:
-            ws_att = sh.worksheet('RTD_通用會議報名名冊')
-            rows = ws_att.get_all_values()
-            for idx, r in enumerate(rows):
-                if idx > 0:
-                    matched = False
-                    if event_id and r[0].strip() != event_id:
-                        continue
-                    if row_id and len(r) > 2 and r[2].strip() == row_id:
-                        matched = True
-                    elif name and len(r) > 8 and r[8].strip() == name:
-                        matched = True
-                    if matched:
-                        ws_att.delete_rows(idx + 1)
-                        break
+            # 1. 從總表移除
+            try:
+                ws_att = sh.worksheet('RTD_通用會議報名名冊')
+                rows = ws_att.get_all_values()
+                for idx, r in enumerate(rows):
+                    if idx > 0:
+                        if event_id and _normalize_event_id(r[0]) != event_id:
+                            continue
+                        matched = False
+                        if row_id and len(r) > 2 and r[2].strip() == row_id and (not name or (len(r) > 8 and r[8].strip() == name)):
+                            matched = True
+                        elif name and len(r) > 8 and r[8].strip() == name:
+                            matched = True
+                        if matched:
+                            ws_att.delete_rows(idx + 1)
+                            break
+            except Exception as e_main:
+                print("總表移除略過:", e_main)
+
+            # 2. 同步從該場次專屬分頁移除，確保網頁與 PDF 名冊一致
+            try:
+                _, _, dedicated_tab = _load_event_and_attendees(sh, event_id)
+                if dedicated_tab:
+                    ws_ded = sh.worksheet(dedicated_tab)
+                    d_rows = ws_ded.get_all_values()
+                    for idx, r in enumerate(d_rows):
+                        if idx > 0:
+                            matched = False
+                            if name and len(r) > 6 and r[6].strip() == name:
+                                if not row_id or (len(r) > 0 and r[0].strip() == row_id):
+                                    matched = True
+                            elif row_id and len(r) > 0 and r[0].strip() == row_id:
+                                matched = True
+                            if matched:
+                                ws_ded.delete_rows(idx + 1)
+                                break
+            except Exception as e_ded:
+                print("專屬分頁移除略過:", e_ded)
 
         resp = jsonify({'status': 'ok', 'message': '已自 Google 試算表移除'})
         resp.headers['Access-Control-Allow-Origin'] = '*'

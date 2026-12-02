@@ -257,40 +257,43 @@ function copyAllConcurTextSummary(eventTitle, concurList, btnEl) {
   });
 }
 
-// 發送 Concur 報帳名冊至 Sandy 公務信箱 (附帶網頁版一鍵加速工具連結)
-function sendConcurEmail(eventTitle, concurList) {
-  if (!concurList || concurList.length === 0) {
-    alert('目前尚無與會人員資料！');
-    return;
-  }
+// 發送簽到表 PDF + Concur 報帳名冊至 Sandy 公務信箱 (支援所有跨年度場次 ?e=eventId)
+function sendConcurEmail(eventTitle, concurList, eventId) {
+  const list = Array.isArray(concurList) ? concurList : [];
+  const eid = (eventId || '').trim();
+  const query = eid ? `?e=${encodeURIComponent(eid)}` : '';
 
-  const launchpadUrl = "https://sandyhuang0225-boop.github.io/sandy-Line-bot/concur.html";
-  const subject = encodeURIComponent(`【Concur 報帳專用名冊】${eventTitle || 'RTD 醫學會議'} (共 ${concurList.length} 位與會者)`);
-  
+  const pdfDirectUrl = `https://sandy-line-bot.onrender.com/api/meeting/signin_pdf${query}`;
+  const printPageUrl = `https://sandyhuang0225-boop.github.io/sandy-Line-bot/print_signin.html${query}`;
+  const launchpadUrl = `https://sandyhuang0225-boop.github.io/sandy-Line-bot/concur.html${query}`;
+  const meetingUrl = `https://sandyhuang0225-boop.github.io/sandy-Line-bot/meeting.html${query}`;
+
+  const subject = encodeURIComponent(`【簽到表PDF & Concur報帳名冊】${eventTitle || '醫學會議'} (共 ${list.length} 位)`);
+
   let bodyText = `Sandy 姐您好，\n\n`;
-  bodyText += `👉 點此開啟【SAP Concur 報帳一鍵加速器】(網頁版一鍵秒複製各欄位)：\n`;
-  bodyText += `${launchpadUrl}\n\n`;
-  bodyText += `在電腦瀏覽器中打開上方專屬連結，即可直接在網頁上一鍵點擊複製每一位醫師的【姓、名、服務機構、英文城市、Pool No】秒貼入 SAP Concur 系統！\n\n`;
-  bodyText += `=========================================================\n`;
-  bodyText += `以下為【${eventTitle || 'RTD 醫學會議'}】與會人員 Concur 備份存查清單 (共 ${concurList.length} 位)：\n`;
-  bodyText += `=========================================================\n\n`;
+  bodyText += `以下為【${eventTitle || '醫學會議'}】最新雲端連結（點開即自動同步最新報名名冊，公司電腦/手機皆適用）：\n\n`;
+  bodyText += `1. 一鍵下載 7-11 ibon / 公司列印專用 PDF（完整多頁含 2 頁空白加簽頁）：\n${pdfDirectUrl}\n\n`;
+  bodyText += `2. 線上開啟 A4 簽到表直接列印（Ctrl+P）：\n${printPageUrl}\n\n`;
+  bodyText += `3. 開啟 SAP Concur 報帳一鍵加速器：\n${launchpadUrl}\n\n`;
+  bodyText += `4. 返回該場次報名管理頁面：\n${meetingUrl}\n\n`;
+  bodyText += `========================================\n`;
+  bodyText += `與會人員總覽 (共 ${list.length} 位)：\n`;
 
-  concurList.forEach(item => {
-    bodyText += `[No.${item.index}] ${item.rawName} (${item.attendeeType})\n`;
-    bodyText += `  • Last Name (姓): ${item.lastName}\n`;
-    bodyText += `  • First Name (名): ${item.firstName}\n`;
-    bodyText += `  • Company (醫院): ${item.hospital}\n`;
-    bodyText += `  • City (英文城市): ${item.cityEn}\n`;
-    bodyText += `  • 職稱/科別: ${item.dept} ${item.title}\n`;
-    if (item.hcpPoolNo) bodyText += `  • Speaker Pool No: ${item.hcpPoolNo}\n`;
-    if (item.oncoreId) bodyText += `  • Oncore ID: ${item.oncoreId}\n`;
-    bodyText += `\n`;
+  // 為避免 mailto 網址字數超限導致信件無法開啟，30人以上採精簡單行格式
+  list.forEach(item => {
+    const pool = item.hcpPoolNo ? ` | Pool:${item.hcpPoolNo}` : '';
+    const line = `${item.index}. ${item.rawName} (${item.lastName}/${item.firstName}) - ${item.hospital} ${item.dept} ${item.title} [${item.cityEn}]${pool}\n`;
+    if (bodyText.length + line.length < 1800) {
+      bodyText += line;
+    }
   });
-
-  bodyText += `\n此信件由台灣諾華 RTD 智慧報名與報帳加速系統自動生成。`;
+  if (list.length > 0 && bodyText.length >= 1750) {
+    bodyText += `...（完整 ${list.length} 位名冊請點擊上方連結直接檢視或下載 PDF）\n`;
+  }
+  bodyText += `\n此信件由台灣諾華通用醫學會議系統自動生成。`;
 
   const mailtoUrl = `mailto:sandy.huang@novartis.com?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
-  window.open(mailtoUrl, '_blank');
+  window.location.href = mailtoUrl;
 }
 
 // 導出供全域調用

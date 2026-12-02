@@ -5,3 +5,5 @@ google-auth
 gunicorn
 requests
 Pillow
+reportlab
+

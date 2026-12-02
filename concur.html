@@ -136,8 +136,11 @@ body {
       <h5 class="mb-0 fw-bold d-none d-sm-inline">SAP Concur 報帳一鍵加速器</h5>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap">
-      <a href="rtd.html" class="btn btn-outline-light btn-sm fw-bold">
-        <i class="fa-solid fa-arrow-left me-1"></i>返回 11/24 RTD 報名系統
+      <select id="concurEventSelector" class="form-select form-select-sm fw-bold" style="max-width: 240px;" onchange="handleEventSwitch(this.value)" title="切換會議場次">
+        <option value="">載入雲端場次中...</option>
+      </select>
+      <a id="btnBackToMeeting" href="meeting.html" class="btn btn-outline-light btn-sm fw-bold">
+        <i class="fa-solid fa-arrow-left me-1"></i>返回通用報名系統
       </a>
       <a href="besure.html" class="btn btn-warning text-dark btn-sm fw-bold">
         <i class="fa-solid fa-file-signature me-1"></i>BeSure II 智慧助理
@@ -157,7 +160,7 @@ body {
           <span>SAP Concur 與會人員 (Attendees) 快速填表發射台</span>
         </h4>
         <div class="text-secondary small">
-          專為台灣諾華 Oncology 團隊報帳核銷設計 · 自動拆分姓名、中英城市轉換、比對 4,387 位 HCP 資料庫
+          專為台灣諾華 Oncology 團隊報帳核銷設計 · 雲端即時同步所有場次、自動拆分姓名、中英城市轉換、比對 4,387 位 HCP 資料庫
         </div>
       </div>
       <div class="d-flex gap-2 flex-wrap">
@@ -176,14 +179,14 @@ body {
     <!-- 活動基本資訊橫幅 -->
     <div class="row g-2 p-3 bg-white rounded-3 border mb-3 small align-items-center">
       <div class="col-md-5 col-12">
-        <strong>活動名稱：</strong><span id="dispEventTitle" class="fw-bold text-primary">三總乳癌討論會 - From Shared Decision to Long-Term Confidence</span>
+        <strong>活動名稱：</strong><span id="dispEventTitle" class="fw-bold text-primary">載入雲端場次中...</span>
       </div>
       <div class="col-md-3 col-6">
-        <strong>日期時間：</strong><span id="dispEventDateTime">2026/11/24 (二) 18:30-20:30</span>
+        <strong>日期時間：</strong><span id="dispEventDateTime">-</span>
       </div>
       <div class="col-md-4 col-6 text-md-end">
         <span class="badge bg-primary fs-6 px-3 py-2">
-          與會總人數：<span id="statTotalCount">17</span> 位
+          與會總人數：<span id="statTotalCount">0</span> 位
         </span>
       </div>
     </div>
@@ -205,7 +208,7 @@ body {
         </div>
       </div>
       <div class="col-md-6 col-12 text-md-end text-muted small">
-        <span id="filterResultLabel">顯示全部 17 位與會名冊</span>
+        <span id="filterResultLabel">正在同步雲端最新名冊...</span>
         <button type="button" class="btn btn-sm btn-link text-primary p-0 ms-2" onclick="refreshList()">
           <i class="fa-solid fa-arrows-rotate me-1"></i>重新同步最新名冊
         </button>
@@ -229,7 +232,7 @@ body {
           </tr>
         </thead>
         <tbody id="concurTableBody">
-          <!-- 動態載入 -->
+          <tr><td colspan="9" class="text-center text-muted py-4"><i class="fa-solid fa-spinner fa-spin me-2"></i>正在從 Google 試算表載入最新與會名冊...</td></tr>
         </tbody>
       </table>
     </div>
@@ -243,98 +246,139 @@ body {
   <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2" style="max-width: 1100px;">
     <div class="d-flex align-items-center gap-2 small">
       <span class="badge bg-warning text-dark fw-bold">Concur Launchpad</span>
-      <span class="text-muted d-none d-md-inline">台灣諾華專用 · 已準備好 17 位與會者 Concur 報帳資料</span>
+      <span id="bottomStatusText" class="text-muted d-none d-md-inline">台灣諾華通用版 · 雲端同步最新場次資料</span>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
       <button type="button" class="btn btn-success btn-sm fw-bold shadow-sm" onclick="handleCopyTsv(this)">
         <i class="fa-solid fa-file-excel me-1"></i>複製 Excel 格式
       </button>
       <button type="button" class="btn btn-outline-primary btn-sm fw-bold shadow-sm" onclick="handleSendEmail()">
         <i class="fa-solid fa-envelope me-1"></i>寄至公務信箱
       </button>
-      <a href="1124_TSGH_SignIn_Sheet_3pages.pdf" class="btn btn-danger btn-sm fw-bold shadow-sm" target="_blank">
-        <i class="fa-solid fa-file-pdf me-1"></i>下載 3 頁簽到表 PDF
+      <a id="btnBottomPrintPage" href="print_signin.html" class="btn btn-outline-dark btn-sm fw-bold shadow-sm" target="_blank">
+        <i class="fa-solid fa-print me-1"></i>線上 A4 列印
       </a>
+      <button type="button" id="btnBottomPdf" class="btn btn-danger btn-sm fw-bold shadow-sm" onclick="handleDownloadSignInPdf(this)">
+        <i class="fa-solid fa-file-pdf me-1"></i>下載本場簽到表 PDF
+      </button>
     </div>
   </div>
 </nav>
 
-<!-- 引用諾華 4,387 位官方 HCP 資料庫與 Concur 引擎 -->
+<!-- 引用諾華 4,387 位官方 HCP 資料庫與 Concur / PDF 引擎 -->
 <script src="speaker_db.js"></script>
 <script src="concur_helper.js"></script>
+<script src="signin_generator.js"></script>
 
 <script>
-// 預設 11/24 三總乳癌研討會 17 位名單基底
-const DEFAULT_ATTENDEES_1124 = [
-  { id: 1, name: '廖國秀', city: '台北市', hospital: '三軍總醫院', dept: '乳房外科', title: '醫師' },
-  { id: 2, name: '洪志杰', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 3, name: '汪沂潔', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 4, name: '徐國峯', city: '台北市', hospital: '三軍總醫院', dept: '乳房外科', title: '醫師' },
-  { id: 5, name: '方楷賀', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 6, name: '潘欣梅', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 7, name: '周邦彥', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 8, name: '朱雅萱', city: '台北市', hospital: '三軍總醫院', dept: '乳房外科', title: '護理師' },
-  { id: 9, name: '陳佳沂', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 10, name: '陳欣怡', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '護理師' },
-  { id: 11, name: '吳文堯', city: '台北市', hospital: '三軍總醫院', dept: '乳房外科', title: '護理師' },
-  { id: 12, name: '余泓均', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 13, name: '張聿凱', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 14, name: '邱雅勤', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 15, name: '張濬麒', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 16, name: '張書維', city: '台北市', hospital: '三軍總醫院', dept: '一般外科', title: '醫師' },
-  { id: 17, name: 'Sandy Huang', city: '台北市', hospital: '台灣諾華股份有限公司', dept: '腫瘤醫學部', title: '台灣諾華' }
-];
-
+const API_BASE = 'https://sandy-line-bot.onrender.com/api/meeting';
+let allCloudEvents = {};
+let currentEventId = '';
+let currentEventInfo = null;
 let rawAttendees = [];
 let processedConcurList = [];
-let currentEventTitle = "三總乳癌討論會 - From Shared Decision to Long-Term Confidence";
+let currentEventTitle = '醫學會議';
 
-// 初始化
+function normalizeEventId(eid) {
+  if (!eid) return '';
+  return eid.includes('6124') ? eid.replace('6124', '1204') : eid.trim();
+}
+
+// 初始化：自動從網址 ?e=... 與雲端 Google 試算表同步
 document.addEventListener('DOMContentLoaded', () => {
-  loadEventData();
-  renderConcurList();
+  initConcurCloud();
 });
 
-// 載入當前場次名單 (支援 localStorage 與通用版 eventsDb)
-function loadEventData() {
+async function initConcurCloud() {
+  const params = new URLSearchParams(window.location.search);
+  let targetId = normalizeEventId(params.get('e') || '');
+
+  // 先嘗試讀取同裝置暫存加速首屏顯示（僅當網址無參數或場次相符）
   try {
-    // 1. 優先嘗試讀取專屬 print event
-    const printEventRaw = localStorage.getItem('current_print_event');
-    if (printEventRaw) {
-      const parsed = JSON.parse(printEventRaw);
-      if (parsed && Array.isArray(parsed.attendees) && parsed.attendees.length > 0) {
+    const printRaw = localStorage.getItem('current_print_event');
+    if (printRaw) {
+      const parsed = JSON.parse(printRaw);
+      const cachedId = normalizeEventId(parsed && parsed.eventInfo ? parsed.eventInfo.id : '');
+      if (parsed && Array.isArray(parsed.attendees) && (!targetId || cachedId === targetId)) {
+        currentEventId = cachedId || targetId;
+        currentEventInfo = parsed.eventInfo || null;
         rawAttendees = parsed.attendees;
-        if (parsed.eventInfo && parsed.eventInfo.title) {
-          currentEventTitle = parsed.eventInfo.title;
-        }
-        applyEventHeader(parsed.eventInfo);
-        return;
+        if (currentEventInfo && currentEventInfo.title) currentEventTitle = currentEventInfo.title;
+        applyEventHeader(currentEventInfo);
+        renderConcurList();
       }
     }
+  } catch (e) {}
 
-    // 2. 嘗試讀取 rtd.html 本地儲存
-    const rtdRaw = localStorage.getItem('novartis_rtd_attendees_20261124');
-    if (rtdRaw) {
-      const parsed = JSON.parse(rtdRaw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        rawAttendees = parsed;
-        return;
+  try {
+    const evRes = await fetch(`${API_BASE}/events?t=${Date.now()}`);
+    const evData = await evRes.json();
+    if (evData && evData.status === 'ok' && evData.events) {
+      allCloudEvents = evData.events;
+      const keys = Object.keys(allCloudEvents);
+      const sel = document.getElementById('concurEventSelector');
+      if (sel && keys.length > 0) {
+        sel.innerHTML = keys.map(k => {
+          const ev = allCloudEvents[k];
+          const label = ev.date ? `${ev.date}｜${ev.badge || ev.title}` : (ev.badge || ev.title);
+          return `<option value="${k}">${label}</option>`;
+        }).join('');
+      }
+      if (!targetId && keys.length > 0) {
+        targetId = keys[keys.length - 1];
       }
     }
-  } catch (e) {
-    console.log("讀取本地儲存例外，使用預設 1124 名單:", e);
+    await fetchEventAttendees(targetId);
+  } catch (err) {
+    console.error('雲端名冊同步失敗:', err);
+    document.getElementById('filterResultLabel').textContent = '雲端連線逾時，請稍後點擊「重新同步最新名冊」';
   }
+}
 
-  // 3. 預設使用 11/24 真實 17 位名冊
-  rawAttendees = DEFAULT_ATTENDEES_1124;
+async function fetchEventAttendees(targetId) {
+  const q = targetId ? `?e=${encodeURIComponent(targetId)}&t=${Date.now()}` : `?t=${Date.now()}`;
+  const res = await fetch(`${API_BASE}/attendees${q}`);
+  const data = await res.json();
+  if (data && data.status === 'ok') {
+    rawAttendees = Array.isArray(data.attendees) ? data.attendees : [];
+    if (data.event && data.event.id) {
+      currentEventId = normalizeEventId(data.event.id);
+      currentEventInfo = allCloudEvents[currentEventId] || data.event;
+    } else if (targetId && allCloudEvents[targetId]) {
+      currentEventId = targetId;
+      currentEventInfo = allCloudEvents[targetId];
+    }
+    if (currentEventInfo && currentEventInfo.title) {
+      currentEventTitle = currentEventInfo.title;
+    }
+    if (currentEventId && window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', `${window.location.pathname}?e=${encodeURIComponent(currentEventId)}`);
+    }
+    const sel = document.getElementById('concurEventSelector');
+    if (sel && currentEventId) sel.value = currentEventId;
+    applyEventHeader(currentEventInfo);
+    renderConcurList(document.getElementById('searchInput') ? document.getElementById('searchInput').value : '');
+  }
+}
+
+function handleEventSwitch(newId) {
+  if (!newId) return;
+  currentEventId = newId;
+  fetchEventAttendees(newId);
 }
 
 function applyEventHeader(info) {
-  if (!info) return;
-  if (info.title) document.getElementById('dispEventTitle').textContent = info.title;
-  if (info.date || info.time) {
-    document.getElementById('dispEventDateTime').textContent = `${info.date || ''} ${info.time || ''}`;
+  if (info) {
+    if (info.title) document.getElementById('dispEventTitle').textContent = info.title;
+    if (info.date || info.time) {
+      document.getElementById('dispEventDateTime').textContent = `${info.date || ''} ${info.time || ''}`.trim();
+    }
   }
+  const q = currentEventId ? `?e=${encodeURIComponent(currentEventId)}` : '';
+  const backBtn = document.getElementById('btnBackToMeeting');
+  if (backBtn) backBtn.href = `meeting.html${q}`;
+  const printBtn = document.getElementById('btnBottomPrintPage');
+  if (printBtn) printBtn.href = `print_signin.html${q}`;
 }
 
 // 渲染 Concur 名冊表格
@@ -420,7 +464,7 @@ function renderConcurList(filterKeyword = '') {
         <td class="small text-muted">${item.dept} ${item.title}</td>
         <td>${hcpBadge}</td>
         <td class="text-center">
-          <button type="button" class="btn btn-sm btn-outline-dark btn-copy-mini" onclick="copyFieldVal('${encodeURIComponent(rowTsv)}', this, '整列', true)" title="複製整列 TSV 格式">
+          <button type="button" class="btn btn-sm btn-outline-dark btn-copy-mini" onclick="copyRowVal('${encodeURIComponent(rowTsv)}', this)" title="複製整列 TSV 格式">
             <i class="fa-solid fa-table-cells"></i>
           </button>
         </td>
@@ -429,6 +473,10 @@ function renderConcurList(filterKeyword = '') {
   });
 
   tbody.innerHTML = html;
+  const bottomStatus = document.getElementById('bottomStatusText');
+  if (bottomStatus) {
+    bottomStatus.textContent = `台灣諾華通用版 · 已同步 ${processedConcurList.length} 位與會者資料`;
+  }
 }
 
 // 支援單列 TSV 解碼複製
@@ -442,11 +490,14 @@ function handleSearch(val) {
   renderConcurList(val);
 }
 
-// 重新同步最新名冊
-function refreshList() {
-  loadEventData();
-  renderConcurList();
-  alert('已重新同步最新出席名冊！');
+// 重新同步最新名冊 (從雲端 Google 試算表即時拉取)
+async function refreshList() {
+  try {
+    await fetchEventAttendees(currentEventId);
+    alert(`✅ 已從 Google 試算表重新同步最新名單（共 ${processedConcurList.length} 位）！`);
+  } catch (e) {
+    alert('雲端同步稍有延遲，請稍候再試！');
+  }
 }
 
 // 頂部全域動作
@@ -459,37 +510,12 @@ function handleCopySummary(btn) {
 }
 
 function handleSendEmail() {
-  const launchpadUrl = "https://sandyhuang0225-boop.github.io/sandy-Line-bot/concur.html";
-  
-  const subject = encodeURIComponent(`【Concur 報帳專用名冊】${currentEventTitle} (共 ${processedConcurList.length} 位)`);
-  
-  let bodyText = `Sandy 姐您好，\n\n`;
-  bodyText += `👉 點此開啟【Concur 報帳一鍵加速器】(網頁版一鍵秒複製各欄位)：\n`;
-  bodyText += `${launchpadUrl}\n\n`;
-  bodyText += `=========================================================\n`;
-  bodyText += `在電腦瀏覽器中打開上方連結，即可在網頁上一鍵點擊複製每一位醫師的【姓、名、機構、英文城市、Pool No】貼入 SAP Concur 系統！\n`;
-  bodyText += `=========================================================\n\n`;
-  bodyText += `【會議基本資訊】\n`;
-  bodyText += `活動名稱：${currentEventTitle}\n`;
-  bodyText += `出席總人數：共 ${processedConcurList.length} 位\n\n`;
-  bodyText += `【出席人員 Concur 欄位對照總表】\n`;
+  sendConcurEmail(currentEventTitle, processedConcurList, currentEventId);
+}
 
-  processedConcurList.forEach(item => {
-    bodyText += `[No.${item.index}] ${item.rawName} (${item.attendeeType})\n`;
-    bodyText += `  • Last Name (姓): ${item.lastName}\n`;
-    bodyText += `  • First Name (名): ${item.firstName}\n`;
-    bodyText += `  • Company (醫院): ${item.hospital}\n`;
-    bodyText += `  • City (英文城市): ${item.cityEn}\n`;
-    bodyText += `  • 職稱/科別: ${item.dept} ${item.title}\n`;
-    if (item.hcpPoolNo) bodyText += `  • Speaker Pool No: ${item.hcpPoolNo}\n`;
-    if (item.oncoreId) bodyText += `  • Oncore ID: ${item.oncoreId}\n`;
-    bodyText += `\n`;
-  });
-
-  bodyText += `\n此信件由台灣諾華 RTD 智慧報名與報帳加速系統自動生成。`;
-
-  const mailtoUrl = `mailto:sandy.huang@novartis.com?subject=${subject}&body=${encodeURIComponent(bodyText)}`;
-  window.open(mailtoUrl, '_blank');
+function handleDownloadSignInPdf(btn) {
+  const info = Object.assign({}, currentEventInfo || { title: currentEventTitle }, { id: currentEventId });
+  downloadUniversalSignInPdf(info, rawAttendees, btn);
 }
 </script>
 

@@ -221,8 +221,8 @@
         </button>
       </div>
 
-      <!-- 🌟 Concur 報帳專用名冊快捷按鈕 (如同 BeSure 一鍵開啟獨立工具) 🌟 -->
-      <a href="concur.html" target="_blank" class="btn btn-warning text-dark btn-sm fw-bold shadow-sm" title="開啟獨立 Concur 報帳加速工具 (各欄位一鍵秒複製)">
+      <!-- 🌟 Concur 報帳專用名冊快捷按鈕 (自動帶入當前場次代碼) 🌟 -->
+      <a id="topConcurLink" href="concur.html" target="_blank" class="btn btn-warning text-dark btn-sm fw-bold shadow-sm" title="開啟獨立 Concur 報帳加速工具 (各欄位一鍵秒複製)">
         <i class="fa-solid fa-receipt me-1 text-primary"></i>Concur 報帳加速 (<span id="topConcurAttendeeCount">0</span>人)
       </a>
 
@@ -506,12 +506,15 @@
         <button type="button" class="btn btn-outline-secondary btn-sm" onclick="exportCsvSignInSheet()">
           <i class="fa-solid fa-file-csv me-1"></i>下載 CSV 檔
         </button>
-        <!-- 🌟 核心按鈕：下載 7-11 ibon PDF 與獨立列印 🌟 -->
+        <!-- 🌟 核心按鈕：下載 7-11 ibon PDF、獨立列印與寄至公司信箱 🌟 -->
         <button type="button" class="btn btn-danger fw-bold px-3 py-2 shadow-sm text-white" onclick="downloadCurrentEventIbonPdf(this)">
           <i class="fa-solid fa-file-pdf me-1"></i>下載 7-11 ibon 專用 PDF (完整多頁含加簽備用)
         </button>
         <button type="button" class="btn btn-primary fw-bold px-3 py-2 shadow-sm" onclick="openCurrentEventPrintWindow()">
           <i class="fa-solid fa-print me-1"></i>預覽/獨立 A4 列印頁
+        </button>
+        <button type="button" class="btn btn-outline-primary fw-bold px-3 py-2 shadow-sm" onclick="sendCurrentEventConcurEmail()">
+          <i class="fa-solid fa-envelope me-1"></i>寄 PDF 與列印連結至公司信箱
         </button>
       </div>
     </div>
@@ -586,7 +589,7 @@
         <span class="text-secondary small fw-bold">專為 Novartis 癌症事業部核銷設計 · 自動中英對齊</span>
       </div>
       <div class="d-flex gap-2 flex-wrap">
-        <a href="concur.html" target="_blank" class="btn btn-warning btn-sm fw-bold shadow-sm text-dark">
+        <a id="cardConcurLink" href="concur.html" target="_blank" class="btn btn-warning btn-sm fw-bold shadow-sm text-dark">
           <i class="fa-solid fa-up-right-from-square me-1"></i>獨立加速頁面 (全螢幕操作)
         </a>
         <button type="button" class="btn btn-success btn-sm fw-bold shadow-sm" onclick="copyCurrentEventConcurTsv(this)">
@@ -1647,30 +1650,35 @@ function logoutAdminFromModal() {
   logoutAdmin();
 }
 
-// 建立全新場次範本 (清空文字與圖片)
+// 建立全新場次範本 (清空文字、圖片與套餐欄位，產生帶完整西元年的獨立代碼，支援 2026–2030+)
 function createNewEventTemplate() {
-  const newId = 'event_' + new Date().toISOString().slice(2,10).replace(/-/g, '') + '_' + Math.floor(Math.random()*1000);
+  const todayCode = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const newId = 'event_' + todayCode + '_' + String(Math.floor(1000 + Math.random() * 9000));
   document.getElementById('cfgEventId').value = newId;
-  document.getElementById('cfgEventBadge').value = '新醫學研討會';
+  document.getElementById('cfgEventBadge').value = '';
   document.getElementById('cfgEventTitle').value = '';
   document.getElementById('cfgEventDate').value = '';
   document.getElementById('cfgEventTime').value = '18:30 - 20:30';
   document.getElementById('cfgEventVenue').value = '';
   document.getElementById('cfgMealMode').value = 'TABLE';
-  
+
   clearImagePreview('cfgAgendaImgPreview', 'cfgAgendaImgData');
   clearImagePreview('cfgMenuImgPreview', 'cfgMenuImgData');
   document.getElementById('cfgAgendaText').value = '';
   document.getElementById('cfgTableMenuItems').value = '';
-  
+  if (document.getElementById('cfgSetMainsList')) document.getElementById('cfgSetMainsList').value = '';
+  if (document.getElementById('cfgSetDessertsList')) document.getElementById('cfgSetDessertsList').value = '';
+  if (document.getElementById('cfgSetAppetizersList')) document.getElementById('cfgSetAppetizersList').value = '';
+  if (document.getElementById('cfgSetDrinks')) document.getElementById('cfgSetDrinks').value = '';
+
   handleMealModeChange('TABLE');
-  
+
   const banner = document.getElementById('aiMeetingSuccessBanner');
   const bannerText = document.getElementById('aiMeetingSuccessText');
   if (banner && bannerText) {
     banner.style.display = 'block';
     banner.className = 'alert alert-info py-2 px-3 mt-2 mb-0 shadow-sm small';
-    bannerText.innerHTML = '<i class="fa-solid fa-folder-plus text-primary me-2"></i><strong>已建立全新空白場次！</strong> 請在下方【步驟 1】上傳 Agenda 與菜單照片，啟動 AI 自動填入欄位。';
+    bannerText.innerHTML = '<i class="fa-solid fa-folder-plus text-primary me-2"></i><strong>已建立全新獨立場次！</strong> 原本的 12/04 與歷史場次資料完全不受影響。請在下方【步驟 1】上傳新場次的 Agenda 與菜單照片（或手動填寫）。';
   }
 }
 
@@ -1743,16 +1751,27 @@ function smartParsePastedText() {
 
 function extractDateCode(dateStr) {
   if (!dateStr) return '';
-  const m = dateStr.match(/(\d{1,2})[月/\-](\d{1,2})/);
+  // 優先擷取完整西元年+月+日 (YYYYMMDD，確保 2026/2027/2028+ 跨年永不撞碼)
+  const mFull = dateStr.match(/(20\d{2})\s*[年\/\-\.]\s*(\d{1,2})\s*[月\/\-\.]\s*(\d{1,2})/);
+  if (mFull) {
+    const yr = mFull[1];
+    const mon = parseInt(mFull[2], 10);
+    const day = parseInt(mFull[3], 10);
+    if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+      return `${yr}${mon < 10 ? '0' + mon : mon}${day < 10 ? '0' + day : day}`;
+    }
+  }
+  const m = dateStr.match(/(\d{1,2})[月\/\-\.](\d{1,2})/);
   if (m) {
     const mon = parseInt(m[1], 10);
     const day = parseInt(m[2], 10);
     if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
-      return (mon < 10 ? '0' + mon : '' + mon) + (day < 10 ? '0' + day : '' + day);
+      const yr = new Date().getFullYear();
+      return `${yr}${mon < 10 ? '0' + mon : mon}${day < 10 ? '0' + day : day}`;
     }
   }
   const digits = dateStr.replace(/[^0-9]/g, '');
-  return digits.length >= 4 ? digits.slice(-4) : digits;
+  return digits.length >= 8 ? digits.slice(0, 8) : digits;
 }
 
 function loadEventsDb() {
@@ -1768,10 +1787,12 @@ function loadEventsDb() {
     saveEventsDb();
   }
 
-  // 自動清理/遷移舊 localStorage 殘留的 1124 或 6124 舊代碼，並強制校正 1204 最新議程與菜單
+  // 自動清理舊 localStorage 殘留的 1124 或 6124 舊代碼
   if (eventsDb['event_6124_1317']) {
-    eventsDb['event_1204_1317'] = eventsDb['event_6124_1317'];
-    eventsDb['event_1204_1317'].id = 'event_1204_1317';
+    if (!eventsDb['event_1204_1317']) {
+      eventsDb['event_1204_1317'] = eventsDb['event_6124_1317'];
+      eventsDb['event_1204_1317'].id = 'event_1204_1317';
+    }
     delete eventsDb['event_6124_1317'];
     saveEventsDb();
   }
@@ -1783,15 +1804,10 @@ function loadEventsDb() {
     delete eventsDb['1204_cgmh'];
     saveEventsDb();
   }
+  // 僅針對既有的 2026/12/04 基隆長庚場次保留原設定
   if (eventsDb['event_1204_1317']) {
-    eventsDb['event_1204_1317'].title = '基隆長庚乳癌研討會 From Shared Decision to Long-Term Confidence';
-    eventsDb['event_1204_1317'].venue = '青樓中式餐酒館（台北市松山區八德路四段512-1號）';
-    eventsDb['event_1204_1317'].mealMode = 'TABLE';
     eventsDb['event_1204_1317'].agendaImgUrl = 'assets/cgmh_1204_agenda.jpg';
     eventsDb['event_1204_1317'].menuImgUrl = 'assets/cgmh_1204_menu.jpg';
-    eventsDb['event_1204_1317'].menuItems = DEFAULT_EVENTS['event_1204_1317'].menuItems;
-    eventsDb['event_1204_1317'].setOptions = null;
-    saveEventsDb();
   }
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -1820,8 +1836,15 @@ function loadEventsDb() {
     .then(res => res.json())
     .then(data => {
       if (data && data.status === 'ok' && data.events && Object.keys(data.events).length > 0) {
-        Object.assign(eventsDb, data.events);
+        // 合併雲端活動設定並保留既有本機快取名單，同時過濾舊 6124 分身
+        Object.entries(data.events).forEach(([k, cloudEv]) => {
+          if (k.includes('6124')) return;
+          const prevAttendees = (eventsDb[k] && Array.isArray(eventsDb[k].attendees)) ? eventsDb[k].attendees : [];
+          eventsDb[k] = Object.assign({}, cloudEv, { attendees: prevAttendees });
+        });
+        delete eventsDb['event_6124_1317'];
         saveEventsDb();
+
         let curP = new URLSearchParams(window.location.search).get('e');
         if (curP && curP.includes('6124')) {
           curP = curP.replace('6124', '1204');
@@ -1829,10 +1852,13 @@ function loadEventsDb() {
             window.history.replaceState(null, '', `${window.location.origin}${window.location.pathname}?e=${curP}`);
           }
         }
+        const savedAfterCloud = localStorage.getItem(STORAGE_CURRENT_EVENT_KEY);
         if (curP && eventsDb[curP]) {
           currentEventId = curP;
+        } else if (savedAfterCloud && eventsDb[savedAfterCloud]) {
+          currentEventId = savedAfterCloud;
         } else {
-          const cloudIds = Object.keys(data.events);
+          const cloudIds = Object.keys(eventsDb).filter(k => !k.includes('6124'));
           if (cloudIds.length > 0) {
             currentEventId = cloudIds[cloudIds.length - 1];
           } else {
@@ -1859,17 +1885,23 @@ function switchEvent(eventId) {
   if (eventsDb[eventId]) {
     currentEventId = eventId;
     localStorage.setItem(STORAGE_CURRENT_EVENT_KEY, eventId);
+    if (window.history && window.history.replaceState) {
+      const newUrl = `${window.location.origin}${window.location.pathname}?e=${encodeURIComponent(eventId)}`;
+      window.history.replaceState(null, '', newUrl);
+    }
     renderCurrentEvent();
+    // 切換場次後立即從 Google 試算表同步該場次最新名冊，確保零殘留、零干擾
+    syncLiveAttendeesFromServer();
   }
 }
 
 function renderEventSelector() {
   const sel = document.getElementById('eventSelector');
-  sel.innerHTML = Object.values(eventsDb).map(ev => `
-    <option value="${ev.id}" ${ev.id === currentEventId ? 'selected' : ''}>
-      ${ev.badge || ev.title}
-    </option>
-  `).join('');
+  const cleanEvents = Object.values(eventsDb).filter(ev => ev && ev.id && !String(ev.id).includes('6124'));
+  sel.innerHTML = cleanEvents.map(ev => {
+    const label = ev.date ? `${ev.date}｜${ev.badge || ev.title}` : (ev.badge || ev.title);
+    return `<option value="${ev.id}" ${ev.id === currentEventId ? 'selected' : ''}>${label}</option>`;
+  }).join('');
 }
 
 function renderCurrentEvent() {
@@ -1878,11 +1910,19 @@ function renderCurrentEvent() {
 
   // 保持網址與當前活動完全同步，避免存入主畫面時遺失場次代碼
   if (window.history && window.history.replaceState && currentEventId) {
-    if (!window.location.search.includes(currentEventId)) {
-      const newUrl = `${window.location.origin}${window.location.pathname}?e=${currentEventId}`;
+    const curParam = new URLSearchParams(window.location.search).get('e');
+    if (curParam !== currentEventId) {
+      const newUrl = `${window.location.origin}${window.location.pathname}?e=${encodeURIComponent(currentEventId)}`;
       window.history.replaceState(null, '', newUrl);
     }
   }
+
+  // 同步更新頂部與卡片中的 Concur 連結，確保跨裝置/新分頁都帶上當前場次 ID
+  const concurHref = `concur.html?e=${encodeURIComponent(currentEventId)}`;
+  const topConcurLink = document.getElementById('topConcurLink');
+  if (topConcurLink) topConcurLink.href = concurHref;
+  const cardConcurLink = document.getElementById('cardConcurLink');
+  if (cardConcurLink) cardConcurLink.href = concurHref;
 
   document.getElementById('dispEventBadge').innerHTML = `<i class="fa-solid fa-ribbon me-1"></i>${ev.badge || '醫學會議'}`;
   document.getElementById('dispEventTitle').textContent = ev.title;
@@ -1895,16 +1935,18 @@ function renderCurrentEvent() {
   document.getElementById('sheetEventTime').textContent = ev.time;
   document.getElementById('sheetEventVenue').textContent = ev.venue;
 
-  // 1. 議程展示 (圖與條列智能呈現)
-  let activeAgendaSrc = ev.agendaImgUrl;
-  if (!activeAgendaSrc || activeAgendaSrc.includes('onrender.com') || ev.id === 'event_1204_1317') {
+  // 1. 議程展示 (圖與條列智能呈現 — 徹底解除舊版 1204 強制蓋圖限制，支援 2026–2030+ 所有場次)
+  let activeAgendaSrc = ev.agendaImgUrl || '';
+  if (ev.id === 'event_1204_1317' && !activeAgendaSrc) {
     activeAgendaSrc = 'assets/cgmh_1204_agenda.jpg';
   }
   if (activeAgendaSrc && activeAgendaSrc.trim() !== '') {
     const agendaEl = document.getElementById('agendaImg');
     agendaEl.onerror = function() {
-      if (!this.src.endsWith('assets/cgmh_1204_agenda.jpg') && !this.src.endsWith('assets/rtt_agenda.jpg')) {
+      if (ev.id === 'event_1204_1317' && !this.src.endsWith('assets/cgmh_1204_agenda.jpg')) {
         this.src = 'assets/cgmh_1204_agenda.jpg';
+      } else {
+        document.getElementById('agendaImgBox').style.display = 'none';
       }
     };
     agendaEl.src = activeAgendaSrc;
@@ -1925,7 +1967,7 @@ function renderCurrentEvent() {
         <td class="text-end text-muted">${line.speaker}</td>
       </tr>
     `).join('');
-  } else if (!ev.agendaImgUrl) {
+  } else if (!activeAgendaSrc) {
     document.getElementById('agendaTextBox').style.display = 'block';
     tbody.innerHTML = `<tr><td colspan="3" class="text-muted">議程籌備中</td></tr>`;
   } else {
@@ -1945,15 +1987,17 @@ function renderCurrentEvent() {
     menuModeBadge.textContent = '中式桌宴 · 免選主餐';
     menuModeBadge.className = 'badge bg-success-subtle text-success border border-success small';
 
-    let activeMenuSrc = ev.menuImgUrl;
-    if (!activeMenuSrc || activeMenuSrc.includes('onrender.com') || ev.id === 'event_1204_1317') {
+    let activeMenuSrc = ev.menuImgUrl || '';
+    if (ev.id === 'event_1204_1317' && !activeMenuSrc) {
       activeMenuSrc = 'assets/cgmh_1204_menu.jpg';
     }
     if (activeMenuSrc && activeMenuSrc.trim() !== '') {
       const menuEl = document.getElementById('menuImg');
       menuEl.onerror = function() {
-        if (!this.src.endsWith('assets/cgmh_1204_menu.jpg') && !this.src.endsWith('assets/rtt_menu.jpg')) {
+        if (ev.id === 'event_1204_1317' && !this.src.endsWith('assets/cgmh_1204_menu.jpg')) {
           this.src = 'assets/cgmh_1204_menu.jpg';
+        } else {
+          document.getElementById('menuImgBox').style.display = 'none';
         }
       };
       menuEl.src = activeMenuSrc;
@@ -1995,21 +2039,16 @@ function renderCurrentEvent() {
     formSubTitle.textContent = '(合菜共享 · 報名免選主餐)';
 
   } else if (ev.mealMode === 'SET') {
-    // 西式套餐模式 (直接連動 Sandy 設定的 3 道主餐)
+    // 西式套餐模式 (直接連動 Sandy 設定的主餐)
     menuCardCol.style.display = 'block';
     menuModeBadge.textContent = '精緻套餐 · 專屬選餐';
     menuModeBadge.className = 'badge bg-primary-subtle text-primary border border-primary small';
 
-    let activeMenuSrc = ev.menuImgUrl;
-    if (!activeMenuSrc || activeMenuSrc.includes('onrender.com') || ev.id === 'event_1204_1317') {
-      activeMenuSrc = 'assets/cgmh_1204_menu.jpg';
-    }
+    let activeMenuSrc = ev.menuImgUrl || '';
     if (activeMenuSrc && activeMenuSrc.trim() !== '') {
       const menuEl = document.getElementById('menuImg');
       menuEl.onerror = function() {
-        if (!this.src.endsWith('assets/cgmh_1204_menu.jpg') && !this.src.endsWith('assets/rtt_menu.jpg')) {
-          this.src = 'assets/cgmh_1204_menu.jpg';
-        }
+        document.getElementById('menuImgBox').style.display = 'none';
       };
       menuEl.src = activeMenuSrc;
       document.getElementById('menuImgBox').style.display = 'block';
@@ -2584,7 +2623,7 @@ function copyCurrentEventConcurSummary(btn) {
 
 function sendCurrentEventConcurEmail() {
   const ev = eventsDb[currentEventId] || DEFAULT_EVENTS[currentEventId] || {};
-  sendConcurEmail(ev.title, window._lastConcurList);
+  sendConcurEmail(ev.title, window._lastConcurList, currentEventId);
 }
 
 function renderSignInTable() {
@@ -2648,10 +2687,11 @@ function renderSignInTable() {
   tbody.innerHTML = html;
 }
 
-// 🌟 下載當前場次 7-11 ibon 專用 PDF (完整 A4 多頁，含 2 頁完全空白現場備用頁) 🌟
+// 🌟 下載當前場次 7-11 ibon 專用真 PDF (雲端即時生成，完整 A4 多頁含 2 頁空白備用頁) 🌟
 function downloadCurrentEventIbonPdf(btn) {
   const ev = eventsDb[currentEventId] || DEFAULT_EVENTS[currentEventId] || {};
   const eventInfo = {
+    id: currentEventId,
     title: ev.title || (document.getElementById('dispEventTitle') ? document.getElementById('dispEventTitle').textContent : '諾華醫學研討會'),
     date: ev.date || (document.getElementById('dispEventDate') ? document.getElementById('dispEventDate').textContent : ''),
     time: ev.time || (document.getElementById('dispEventTime') ? document.getElementById('dispEventTime').textContent : ''),
@@ -2661,10 +2701,11 @@ function downloadCurrentEventIbonPdf(btn) {
   downloadUniversalSignInPdf(eventInfo, list, btn);
 }
 
-// 🌟 開啟當前場次獨立 A4 列印頁面 🌟
+// 🌟 開啟當前場次獨立 A4 列印頁面 (自動帶上場次 ID，跨電腦也能同步最新名單) 🌟
 function openCurrentEventPrintWindow() {
   const ev = eventsDb[currentEventId] || DEFAULT_EVENTS[currentEventId] || {};
   const eventInfo = {
+    id: currentEventId,
     title: ev.title || (document.getElementById('dispEventTitle') ? document.getElementById('dispEventTitle').textContent : '諾華醫學研討會'),
     date: ev.date || (document.getElementById('dispEventDate') ? document.getElementById('dispEventDate').textContent : ''),
     time: ev.time || (document.getElementById('dispEventTime') ? document.getElementById('dispEventTime').textContent : ''),
@@ -3332,12 +3373,14 @@ async function saveEventConfig(e) {
 
   eventsDb[id] = newEventData;
   currentEventId = id;
+  localStorage.setItem(STORAGE_CURRENT_EVENT_KEY, id);
   saveEventsDb();
   renderEventSelector();
   renderCurrentEvent();
 
-  // 🌟 即刻同步活動設定至 Google 試算表 (RTD_通用會議活動設定) 🌟
+  // 🌟 即刻同步活動設定至 Google 試算表 (RTD_通用會議活動設定 + 永久圖庫 + 獨立簽到分頁) 🌟
   let cloudSuccess = false;
+  let sheetTabInfo = '';
   try {
     const res = await fetch(`${API_BASE}/save_event`, {
       method: 'POST',
@@ -3347,17 +3390,24 @@ async function saveEventConfig(e) {
     const resData = await res.json();
     if (resData && resData.status === 'ok') {
       cloudSuccess = true;
+      sheetTabInfo = resData.sheet_tab || '';
+      if (resData.agendaImgUrl) eventsDb[id].agendaImgUrl = resData.agendaImgUrl;
+      if (resData.menuImgUrl) eventsDb[id].menuImgUrl = resData.menuImgUrl;
+      if (sheetTabInfo) eventsDb[id].sheetTab = sheetTabInfo;
+      saveEventsDb();
+      renderCurrentEvent();
     }
   } catch (err) {
     console.error('活動設定上傳失敗:', err);
   }
+  syncLiveAttendeesFromServer();
 
   const modalEl = document.getElementById('eventEditorModal');
   const modalInst = bootstrap.Modal.getInstance(modalEl);
   if (modalInst) modalInst.hide();
 
   if (cloudSuccess) {
-    alert(`🎉 活動【${newEventData.badge || newEventData.title}】已成功儲存並同步至 Google 雲端！\n\n專屬報名代碼：${id}\n現在您透過「LINE 分享」傳給醫師的專屬網址，任何裝置點開都能即時正確顯示！`);
+    alert(`🎉 活動【${newEventData.badge || newEventData.title}】已成功儲存並同步至 Google 雲端！\n\n專屬報名代碼：${id}${sheetTabInfo ? `\nGoogle 專屬分頁：${sheetTabInfo}` : ''}\n現在您透過「LINE 分享 / 複製報名網址」傳給醫師的專屬連結，任何裝置點開都能即時正確顯示，報名完也能一鍵下載 PDF！`);
   } else {
     alert(`🎉 活動【${newEventData.badge || newEventData.title}】已儲存於本機！\n（若雲端連線稍有延遲，系統稍後將自動背景同步）`);
   }
