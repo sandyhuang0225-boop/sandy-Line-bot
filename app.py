@@ -54,9 +54,17 @@ try:
 except Exception as e:
     print(f"[KisCare] Mount error: {e}")
 
+# ==================== 【一家三口專屬】迎力(營利)小宇宙 Blueprint ====================
+try:
+    from family_home import family_bp
+    app.register_blueprint(family_bp, url_prefix="/family")
+    print("[FamilyHome] Module loaded successfully on /family")
+except Exception as e:
+    print(f"[FamilyHome] Mount error: {e}")
+
 @app.route("/health", methods=['GET'])
 def health():
-    return "OK (Sandy + KisCare Online)", 200
+    return "OK (Sandy + KisCare + Family Online)", 200
 
 # ==================== Google Sheets 連線設定（安全容錯延遲載入）====================
 _gc = None
@@ -3704,9 +3712,35 @@ EXECUTIVE_REPORT_HTML = """
 
   <!-- Top Banner -->
   <div class="header-banner">
-    <div class="badge-vip">👑 TOP SECRET ｜ 總裁決策專用</div>
-    <h1>Sandy 總裁財務與資產決策月報</h1>
-    <div class="subtitle">{{ data.report_date }} 匯總 ｜ 宅安心資產管理系統即時分析</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div class="badge-vip" style="margin-bottom:0;">👑 TOP SECRET ｜ 總裁決策專用</div>
+      <button id="syncStockBtn" onclick="syncLiveStocks()" style="background:rgba(251,191,36,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.45);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">
+        🔄 同步台股／債券ETF即時股價
+      </button>
+    </div>
+    <h1 style="margin-top:10px;">Sandy 總裁財務與資產決策月報</h1>
+    <div class="subtitle">{{ data.report_date }} 匯總 ｜ 宅安心資產管理系統即時分析（上市台股 GOOGLEFINANCE＋上櫃債券ETF即時連線）</div>
+    <script>
+      async function syncLiveStocks() {
+        const btn = document.getElementById('syncStockBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ 正在抓取上市＋上櫃即時股價...';
+        try {
+          const r = await fetch('/api/sync_stock_prices?key=sandy0225', {method: 'POST'});
+          const d = await r.json();
+          if (d.ok) {
+            btn.textContent = '✅ 已同步 ' + d.updated_count + ' 筆即時股價，重新整理中...';
+            setTimeout(() => location.reload(), 800);
+          } else {
+            btn.textContent = '⚠️ 同步失敗，請稍後再試';
+            btn.disabled = false;
+          }
+        } catch (e) {
+          btn.textContent = '⚠️ 網路連線異常';
+          btn.disabled = false;
+        }
+      }
+    </script>
     
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -4358,6 +4392,75 @@ def create_executive_report_preview_flex(data):
             ])
         )
     )
+
+SANDY_STOCK_TICKERS = {
+    "台積電": ("2330.TW", "TPE:2330"),
+    "復華台灣科技優息": ("00929.TW", "TPE:00929"),
+    "中心上游半導體": ("00941.TW", "TPE:00941"),
+    "中信上游半導體": ("00941.TW", "TPE:00941"),
+    "今國光": ("6209.TW", "TPE:6209"),
+    "愛普": ("6531.TW", "TPE:6531"),
+    "元大美債20年": ("00679B.TWO", None),
+    "群益EGS投等債": ("00937B.TWO", None),
+    "群益ESG投等債": ("00937B.TWO", None),
+    "亞電": ("4939.TWO", None),
+}
+
+def _fetch_yahoo_live_price(yahoo_sym):
+    import requests
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_sym}?interval=1d&range=5d"
+    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+    data = resp.json()
+    meta = data["chart"]["result"][0]["meta"]
+    p = meta.get("regularMarketPrice")
+    return round(float(p), 2) if p is not None else None
+
+def sync_sandy_stock_prices_to_sheet():
+    """抓取 Sandy 宅安心《資產總覽》所有上市＋上櫃股票/ETF 即時股價並寫回試算表"""
+    ws = get_worksheet("資產總覽")
+    if not ws:
+        return {"ok": False, "error": "找不到資產總覽分頁"}
+    rows = ws.get_all_values()
+    price_cache = {}
+    updates = []
+    summary = []
+    for idx, r in enumerate(rows[3:], start=4):
+        if len(r) < 5:
+            continue
+        asset_type = r[0].strip()
+        name = r[1].strip()
+        if asset_type not in ("股票", "ETF") or not name:
+            continue
+        matched = None
+        for kw, pair in SANDY_STOCK_TICKERS.items():
+            if kw in name:
+                matched = pair
+                break
+        if not matched:
+            continue
+        y_sym, gf_sym = matched
+        if y_sym not in price_cache:
+            try:
+                price_cache[y_sym] = _fetch_yahoo_live_price(y_sym)
+            except Exception as e:
+                print(f"[StockSync] Failed {y_sym}: {e}")
+                price_cache[y_sym] = None
+        live_p = price_cache[y_sym]
+        if live_p is None:
+            continue
+        cell_val = f'=IFERROR(GOOGLEFINANCE("{gf_sym}","price"),{live_p})' if gf_sym else live_p
+        updates.append({"range": f"E{idx}", "values": [[cell_val]]})
+        summary.append({"row": idx, "name": name, "ticker": y_sym, "price": live_p})
+    if updates:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    return {"ok": True, "updated_count": len(updates), "items": summary}
+
+@app.route("/api/sync_stock_prices", methods=["GET", "POST"])
+def api_sync_stock_prices():
+    if request.args.get("key", "").strip() != "sandy0225":
+        abort(403)
+    res = sync_sandy_stock_prices_to_sheet()
+    return jsonify(res), (200 if res.get("ok") else 500)
 
 @app.route("/executive_report")
 def executive_report():
@@ -5668,6 +5771,22 @@ def handle_message(event):
         if any(kw in text for kw in ["查合約", "合約到期", "即將到期", "到期合約", "合約"]):
             expiring = get_expiring_contracts(days_threshold=100)
             line_bot_api.reply_message(event.reply_token, create_expiring_contracts_flex(expiring))
+            return
+
+        # ── 📈 一鍵同步 Sandy 股票／債券ETF 即時股價 ──
+        if any(kw in text for kw in ["同步股價", "即時股價", "更新股價", "同步股票", "股票現價"]):
+            res = sync_sandy_stock_prices_to_sheet()
+            if res.get("ok"):
+                seen = {}
+                for it in res.get("items", []):
+                    seen[it["name"]] = (it["ticker"], it["price"])
+                lines = ["📈 已同步《資產總覽》全部即時股價：\n"]
+                for nm, (tk, pr) in seen.items():
+                    lines.append(f"• {nm}（{tk}）：NT$ {pr:,.2f}")
+                lines.append("\n✅ 總裁月報與試算表市值已即時更新！")
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n".join(lines)))
+            else:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ 同步股價失敗：{res.get('error')}"))
             return
 
         # ── 👑 總裁財務與資產月報 ──

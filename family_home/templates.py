@@ -1,0 +1,1071 @@
+"""
+迎力(營利)小宇宙 — 手機版互動儀表板 HTML 模板集合
+"""
+
+BASE_STYLE = """
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  :root {
+    --bg: #0f172a;
+    --bg2: #1e293b;
+    --card: #1e293b;
+    --card-light: #ffffff;
+    --gold: #f59e0b;
+    --gold-soft: #fde68a;
+    --amber: #d97706;
+    --mint: #10b981;
+    --sky: #38bdf8;
+    --rose: #fb7185;
+    --purple: #a78bfa;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --border: rgba(255,255,255,0.10);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: radial-gradient(circle at top right, #1e1b4b 0%, #0f172a 55%, #090d1a 100%);
+    color: var(--text);
+    min-height: 100vh;
+    padding-bottom: 48px;
+  }
+  .wrap { max-width: 540px; margin: 0 auto; padding: 16px 14px 32px; }
+  .brand-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px; padding: 4px 2px;
+  }
+  .brand-title {
+    font-size: 16px; font-weight: 800; letter-spacing: .5px;
+    background: linear-gradient(90deg, #fde68a, #f59e0b, #fbbf24);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: rgba(245,158,11,0.16); color: #fde68a; border: 1px solid rgba(245,158,11,0.35);
+  }
+  .badge-mint { background: rgba(16,185,129,0.16); color: #6ee7b7; border-color: rgba(16,185,129,0.35); }
+  .badge-sky { background: rgba(56,189,248,0.16); color: #7dd3fc; border-color: rgba(56,189,248,0.35); }
+  .badge-rose { background: rgba(251,113,133,0.16); color: #fda4af; border-color: rgba(251,113,133,0.35); }
+  .badge-purple { background: rgba(167,139,250,0.18); color: #ddd6fe; border-color: rgba(167,139,250,0.4); }
+  .card {
+    background: rgba(30,41,59,0.88);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px;
+    margin-bottom: 14px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.28);
+  }
+  .card-gold {
+    background: linear-gradient(135deg, rgba(245,158,11,0.20) 0%, rgba(30,41,59,0.95) 65%);
+    border: 1px solid rgba(251,191,36,0.42);
+  }
+  .card-secret {
+    background: linear-gradient(135deg, rgba(244,63,94,0.20) 0%, rgba(88,28,135,0.45) 55%, rgba(30,41,59,0.95) 100%);
+    border: 1px solid rgba(251,113,133,0.45);
+  }
+  .sec-title {
+    font-size: 15px; font-weight: 800; color: #fde68a;
+    margin: 0 0 12px; display: flex; align-items: center; gap: 6px;
+  }
+  .hero-num { font-size: 32px; font-weight: 900; letter-spacing: -0.5px; color: #fff; margin: 4px 0; }
+  .sub-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .sub-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .mini-box {
+    background: rgba(15,23,42,0.55); border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 12px; padding: 10px 12px;
+  }
+  .mini-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .mini-val { font-size: 16px; font-weight: 800; color: #f8fafc; }
+  .pos { color: #34d399; }
+  .neg { color: #fb7185; }
+  .gold-txt { color: #fbbf24; }
+  .muted { color: var(--muted); font-size: 12px; line-height: 1.55; }
+  .progress-wrap {
+    width: 100%; height: 12px; background: rgba(15,23,42,0.75);
+    border-radius: 999px; overflow: hidden; margin: 8px 0; border: 1px solid rgba(255,255,255,0.08);
+  }
+  .progress-fill {
+    height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #f59e0b, #fde047);
+    transition: width .4s ease;
+  }
+  .row-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.07);
+  }
+  .row-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .pill-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pill-btn {
+    flex: 1; min-width: 90px; text-align: center; text-decoration: none;
+    padding: 9px 10px; border-radius: 12px; font-size: 13px; font-weight: 700;
+    background: rgba(30,41,59,0.9); color: #cbd5e1; border: 1px solid var(--border);
+  }
+  .pill-btn.active {
+    background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f172a; border-color: #fbbf24;
+  }
+  .pill-btn.secret-pill {
+    background: linear-gradient(135deg, #ec4899, #9333ea); color: #fff; border-color: #f472b6;
+  }
+  .btn {
+    display: inline-block; width: 100%; padding: 12px 16px; border: none; border-radius: 12px;
+    font-size: 15px; font-weight: 800; cursor: pointer; text-align: center; text-decoration: none;
+    background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f172a;
+    box-shadow: 0 6px 18px rgba(245,158,11,0.28);
+  }
+  .btn-mint { background: linear-gradient(135deg, #10b981, #059669); color: #fff; }
+  .btn-rose { background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; }
+  .btn-ghost {
+    background: rgba(255,255,255,0.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: none;
+  }
+  .btn-sm { padding: 8px 12px; font-size: 13px; width: auto; }
+  input, select, textarea {
+    width: 100%; padding: 11px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(15,23,42,0.85); color: #fff; font-size: 15px; outline: none;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { border-color: #fbbf24; }
+  label.fld-label { display: block; font-size: 12px; color: #cbd5e1; margin: 10px 0 5px; font-weight: 700; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #10b981; color: #fff; padding: 10px 18px; border-radius: 999px;
+    font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    display: none; z-index: 999;
+  }
+  .nav-footer {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 18px;
+  }
+  .nav-footer a {
+    text-decoration: none; text-align: center; padding: 9px 4px; border-radius: 10px;
+    background: rgba(30,41,59,0.75); border: 1px solid rgba(255,255,255,0.08);
+    color: #cbd5e1; font-size: 12px; font-weight: 700;
+  }
+</style>
+"""
+
+VAULT_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>💰 我的金庫與複利成長｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <img src="/family/avatar.jpg" alt="迎力小宇宙" style="width:36px;height:36px;border-radius:50%;border:2px solid #fbbf24;object-fit:cover;">
+      <div class="brand-title">✨ {{ brand }}</div>
+    </div>
+    <span class="badge">💰 {{ member }}的專屬金庫</span>
+  </div>
+
+  {% if is_mom %}
+  <div class="pill-nav">
+    <a class="pill-btn {% if member=='迎昕' %}active{% endif %}" href="/family/vault?role=迎昕&key={{ admin_key }}">👩 迎昕金庫</a>
+    <a class="pill-btn {% if member=='力宇' %}active{% endif %}" href="/family/vault?role=力宇&key={{ admin_key }}">🧑 力宇金庫</a>
+    <a class="pill-btn secret-pill" href="/family/mom_secret?key={{ admin_key }}">🎁 媽媽秘密存摺</a>
+  </div>
+  {% endif %}
+
+  <!-- Hero 總資產 -->
+  <div class="card card-gold">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+      <span class="muted" style="color:#fde68a;font-weight:700;">{{ member }}・證券投資總資產（即時股價）</span>
+      <span class="badge badge-purple">🔒 媽媽代管守護中</span>
+    </div>
+    <div class="hero-num">NT$ {{ "{:,}".format(summary.total_value) }}</div>
+    <div class="muted" style="color:#e2e8f0;">
+      含股票市值 NT$ {{ "{:,}".format(summary.stock_value) }} ＋ 交割戶現金 NT$ {{ "{:,}".format(summary.cash_value) }}
+    </div>
+    <div class="sub-grid">
+      <div class="mini-box">
+        <div class="mini-label">已投入總本金</div>
+        <div class="mini-val">NT$ {{ "{:,}".format(summary.total_cost) }}</div>
+      </div>
+      <div class="mini-box">
+        <div class="mini-label">未實現損益＋股息</div>
+        <div class="mini-val {% if summary.total_gain >= 0 %}pos{% else %}neg{% endif %}">
+          {% if summary.total_gain >= 0 %}+{% endif %}{{ "{:,}".format(summary.total_gain) }}
+          <span style="font-size:12px;">({{ summary.roi_pct }}%)</span>
+        </div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);color:#fef3c7;">
+      🔓 解鎖條件：{{ cfg.unlock_rule }}
+    </div>
+  </div>
+
+  <!-- 持股明細 -->
+  <div class="card">
+    <div class="sec-title">📦 我的股票戶頭明細（即時串聯台股）</div>
+    {% for h in holdings %}
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;">
+          {{ h.name }}
+          <span class="badge {% if h.ticker=='CASH' %}badge-sky{% else %}badge-mint{% endif %}" style="font-size:10px;padding:2px 7px;margin-left:4px;">{{ h.category }}</span>
+        </div>
+        <div class="muted">
+          {% if h.ticker=='CASH' %}
+            尚未投入股市之現金餘額
+          {% else %}
+            {{ h.ticker }}｜{{ "{:,}".format(h.shares) }} 股 × 現價 ${{ h.price }}
+          {% endif %}
+        </div>
+        {% if h.note %}
+        <div class="muted" style="font-size:11px;color:#fbbf24;">※ {{ h.note }}</div>
+        {% endif %}
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:900;font-size:15px;">${{ "{:,}".format(h.value) }}</div>
+        <div class="muted" style="font-size:11px;">本金 ${{ "{:,}".format(h.cost) }}</div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- 媽媽的公平起跑線 -->
+  <div class="card">
+    <div class="sec-title">⚖️ 媽媽一碗水端平・成年起跑支持</div>
+    <div class="row-item">
+      <div>
+        <div style="font-weight:700;font-size:14px;">🧧 紅包投資起跑本金</div>
+        <div class="muted">迎昕 & 力宇每人同等 35 萬元，於個人股票戶頭複利</div>
+      </div>
+      <span class="badge badge-mint">NT$ {{ "{:,}".format(cfg.red_envelope) }}</span>
+    </div>
+
+    <div style="padding-top:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="font-weight:700;font-size:14px;">🎓 86.8 萬成年起跑額度</div>
+        {% if member == '迎昕' %}
+          <span class="badge badge-mint">大學4年支持中</span>
+        {% else %}
+          <span class="badge">已完成 {{ cfg.dca_done }} / {{ cfg.dca_total }} 期</span>
+        {% endif %}
+      </div>
+
+      {% if member == '迎昕' %}
+        <div class="muted" style="margin-top:6px;">
+          對照大學四年學雜費（8學期）＋生活住宿費（48個月），媽媽全額支持妳安心完成大學學業，2027/07 畢業還可領取終身學習獎勵金 NT$ {{ "{:,}".format(cfg.reward_high) }}！
+        </div>
+        <div class="progress-wrap"><div class="progress-fill" style="width:85%;"></div></div>
+        <div style="display:flex;justify-content:space-between;" class="muted">
+          <span>大學就讀進度</span><span>即將畢業起飛 🎓</span>
+        </div>
+      {% else %}
+        <div class="muted" style="margin-top:6px;">
+          與姊姊大學四年同等額度 NT$ {{ "{:,}".format(cfg.edu_quota) }}！媽媽每月固定定期定額撥款 <b>NT$ {{ "{:,}".format(cfg.dca_monthly) }}</b>（共 {{ cfg.dca_total }} 期）幫你存入股票戶頭複利；日後隨時想念書進修也可核銷學費！
+        </div>
+        {% set pct = ((cfg.dca_done / cfg.dca_total) * 100) | round(1) %}
+        <div class="progress-wrap"><div class="progress-fill" style="width:{{ pct }}%;"></div></div>
+        <div style="display:flex;justify-content:space-between;" class="muted">
+          <span>已累積撥款 NT$ {{ "{:,}".format(cfg.dca_done * cfg.dca_monthly) }}</span>
+          <span>目標 NT$ {{ "{:,}".format(cfg.edu_quota) }} ({{ pct }}%)</span>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- 複利魔法模擬器 -->
+  <div class="card">
+    <div class="sec-title">📈 複利魔法成長模擬（年化 {{ cfg.cagr }}%）</div>
+    <div class="muted">拖動下方滑桿，看看如果你每個月從薪水「先存」一筆錢進投資戶，加上現在的金庫本金，未來會變出多少錢！</div>
+
+    <label class="fld-label">我每個月自己多存：<span id="mSaveTxt" class="gold-txt" style="font-size:16px;">NT$ 8,000</span></label>
+    <input type="range" id="mSave" min="0" max="30000" step="1000" value="8000" oninput="calcCompound()" style="padding:0;accent-color:#f59e0b;">
+
+    <div class="sub-grid-3" style="margin-top:12px;">
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">5 年後</div>
+        <div class="mini-val pos" id="y5Val">-</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">10 年後</div>
+        <div class="mini-val gold-txt" id="y10Val">-</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">15 年後</div>
+        <div class="mini-val" style="color:#c4b5fd;" id="y15Val">-</div>
+      </div>
+    </div>
+
+    <div id="chartBox" style="margin-top:14px;background:rgba(15,23,42,0.6);border-radius:12px;padding:12px;">
+      <svg id="compSvg" viewBox="0 0 360 150" style="width:100%;height:auto;display:block;"></svg>
+    </div>
+    <div class="muted" style="margin-top:8px;text-align:center;">
+      💡 只要不中途領出來花掉，時間就是你最強的「營利小宇宙」引擎！
+    </div>
+  </div>
+
+  <div class="nav-footer">
+    <a href="/family/calculator?role={{ member }}">📊 先存後花</a>
+    <a href="/family/home_ledger?role={{ member }}">🏡 養家帳本</a>
+    <a href="/family/charter">📜 理財公約</a>
+  </div>
+</div>
+
+<script>
+const BASE_VAL = {{ summary.total_value }};
+const EXTRA_DCA = {% if member == '力宇' %}{{ cfg.dca_monthly }}{% else %}0{% endif %};
+const DCA_REM_MONTHS = {% if member == '力宇' %}{{ [cfg.dca_total - cfg.dca_done, 0] | max }}{% else %}0{% endif %};
+const ANNUAL_R = {{ cfg.cagr }} / 100.0;
+
+function simulate(years, monthlySelf) {
+  let r = ANNUAL_R / 12.0;
+  let val = BASE_VAL;
+  let totalMonths = years * 12;
+  for (let m = 1; m <= totalMonths; m++) {
+    let momAdd = (m <= DCA_REM_MONTHS) ? EXTRA_DCA : 0;
+    val = val * (1 + r) + monthlySelf + momAdd;
+  }
+  return Math.round(val);
+}
+
+function fmtWan(n) {
+  return (n / 10000).toFixed(1) + ' 萬';
+}
+
+function calcCompound() {
+  const mSave = parseInt(document.getElementById('mSave').value, 10) || 0;
+  document.getElementById('mSaveTxt').textContent = 'NT$ ' + mSave.toLocaleString();
+  const y5 = simulate(5, mSave);
+  const y10 = simulate(10, mSave);
+  const y15 = simulate(15, mSave);
+  document.getElementById('y5Val').textContent = fmtWan(y5);
+  document.getElementById('y10Val').textContent = fmtWan(y10);
+  document.getElementById('y15Val').textContent = fmtWan(y15);
+
+  const pts = [];
+  for (let y = 0; y <= 15; y += 3) {
+    pts.push({y: y, v: simulate(y, mSave)});
+  }
+  const maxV = Math.max(...pts.map(p => p.v), 100000);
+  const W = 360, H = 150, padL = 18, padR = 18, padT = 24, padB = 26;
+  const coords = pts.map((p, i) => {
+    const x = padL + (i / (pts.length - 1)) * (W - padL - padR);
+    const y = (H - padB) - (p.v / maxV) * (H - padT - padB);
+    return {x, y, label: p.y + '年', val: fmtWan(p.v)};
+  });
+  const linePath = coords.map((c, i) => (i === 0 ? 'M' : 'L') + c.x.toFixed(1) + ',' + c.y.toFixed(1)).join(' ');
+  const areaPath = linePath + ` L${coords[coords.length-1].x.toFixed(1)},${H-padB} L${coords[0].x.toFixed(1)},${H-padB} Z`;
+  let svg = `
+    <defs>
+      <linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02"/>
+      </linearGradient>
+    </defs>
+    <path d="${areaPath}" fill="url(#gArea)"/>
+    <path d="${linePath}" fill="none" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>
+  `;
+  coords.forEach(c => {
+    svg += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="#fde68a" stroke="#0f172a" stroke-width="2"/>`;
+    svg += `<text x="${c.x.toFixed(1)}" y="${(c.y - 9).toFixed(1)}" text-anchor="middle" fill="#fde68a" font-size="10" font-weight="700">${c.val}</text>`;
+    svg += `<text x="${c.x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#94a3b8" font-size="10">${c.label}</text>`;
+  });
+  document.getElementById('compSvg').innerHTML = svg;
+}
+calcCompound();
+</script>
+</body>
+</html>
+"""
+
+CALCULATOR_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>📊 領薪先存後花計算器｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+  <style>
+    .bar-stack { display: flex; height: 18px; border-radius: 999px; overflow: hidden; margin: 12px 0; background: #0f172a; }
+    .bar-save { background: linear-gradient(90deg, #38bdf8, #0284c7); transition: width .3s; }
+    .bar-home { background: linear-gradient(90deg, #f59e0b, #d97706); transition: width .3s; }
+    .bar-free { background: linear-gradient(90deg, #10b981, #059669); transition: width .3s; }
+    .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .chip {
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: rgba(255,255,255,0.08); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.12);
+      cursor: pointer;
+    }
+    .chip:active { background: #f59e0b; color: #0f172a; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">✨ {{ brand }}</div>
+    <span class="badge badge-sky">📊 先存後花計算器</span>
+  </div>
+
+  <div class="card card-gold">
+    <div class="sec-title">💡 鐵律：薪水一入帳，先存投資＋盡責家用，剩下的再安心花！</div>
+    <label class="fld-label">1. 選擇目前身分與居住型態</label>
+    <select id="modeSel" onchange="recalc()">
+      <option value="6000" {% if role=='力宇' %}selected{% endif %}>🧑 力宇・假日回家型（家用 $6,000／月）</option>
+      <option value="0" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕・大學打工期（家用 $0／免分攤）</option>
+      <option value="10000">👩 迎昕・畢業全住大房（家用 $10,000／月）</option>
+      <option value="8000">🧑 力宇・未來退伍全住小房（家用 $8,000／月）</option>
+    </select>
+
+    <label class="fld-label">2. 輸入本月實領薪水（元）</label>
+    <input type="number" id="salaryInp" value="{% if role=='迎昕' %}14000{% else %}38000{% endif %}" min="0" step="500" oninput="recalc()">
+    <div class="quick-chips">
+      <button class="chip" type="button" onclick="setSal(12000)">打工 $12,000</button>
+      <button class="chip" type="button" onclick="setSal(32000)">新鮮人 $32,000</button>
+      <button class="chip" type="button" onclick="setSal(38000)">軍薪 $38,000</button>
+      <button class="chip" type="button" onclick="setSal(45000)">進階 $45,000</button>
+    </div>
+
+    <label class="fld-label">3. 先存進股票投資戶的比例：<span id="pctLbl" class="gold-txt" style="font-size:16px;">30%</span> <span id="pctMood" class="badge badge-mint" style="margin-left:6px;">黃金起跳</span></label>
+    <input type="range" id="savePct" min="10" max="60" step="5" value="30" oninput="recalc()" style="padding:0;accent-color:#38bdf8;">
+  </div>
+
+  <!-- 三桶金結果 -->
+  <div class="card">
+    <div class="sec-title">🪣 發薪日隔天・自動分流三桶金</div>
+    <div class="bar-stack">
+      <div id="bSave" class="bar-save" style="width:30%"></div>
+      <div id="bHome" class="bar-home" style="width:16%"></div>
+      <div id="bFree" class="bar-free" style="width:54%"></div>
+    </div>
+
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;color:#7dd3fc;">🟦 第一桶：先存投資戶（自動轉進媽媽代管交割戶）</div>
+        <div class="muted">銀行設預約轉帳 → 券商定期定額買 0050，花不到才存得住！</div>
+      </div>
+      <div style="font-size:18px;font-weight:900;color:#38bdf8;" id="saveAmt">$0</div>
+    </div>
+
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;color:#fde68a;">🟧 第二桶：汐止家共同分攤（自動轉媽媽帳戶）</div>
+        <div class="muted">對家負責的第一步，轉完記得點 LINE「我已轉帳」累積紀錄</div>
+      </div>
+      <div style="font-size:18px;font-weight:900;color:#fbbf24;" id="homeAmt">$0</div>
+    </div>
+
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;color:#6ee7b7;">🟩 第三桶：本月可安心自由花用</div>
+        <div class="muted" id="dailyTxt">平均每天可安心花 $0 元，完全沒有罪惡感！</div>
+      </div>
+      <div style="font-size:18px;font-weight:900;color:#34d399;" id="freeAmt">$0</div>
+    </div>
+  </div>
+
+  <!-- 複利激勵 -->
+  <div class="card" style="border-color:rgba(56,189,248,0.4);">
+    <div class="sec-title" style="color:#7dd3fc;">🚀 照你現在這樣先存，未來會長出多少錢？</div>
+    <div class="muted">以年化報酬率 {{ cagr }}% 複利計算（還不含你原本的 35 萬金庫喔！）：</div>
+    <div class="sub-grid">
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">堅持 5 年多出</div>
+        <div class="mini-val pos" id="f5">-</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">堅持 10 年多出</div>
+        <div class="mini-val gold-txt" id="f10">-</div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:10px;">
+      💡 銀行設定小技巧：在你的薪轉銀行 App 設「發薪日＋1 天」自動轉出第一桶與第二桶，剩下留在戶頭的就能放心花！
+    </div>
+  </div>
+
+  <div class="nav-footer">
+    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
+    <a href="/family/home_ledger?role={{ role }}">🏡 養家帳本</a>
+    <a href="/family/charter">📜 理財公約</a>
+  </div>
+</div>
+
+<script>
+const R_ANNUAL = {{ cagr }} / 100.0;
+function setSal(v) { document.getElementById('salaryInp').value = v; recalc(); }
+function fv(pmt, years) {
+  const r = R_ANNUAL / 12.0;
+  const n = years * 12;
+  if (r === 0) return pmt * n;
+  return Math.round(pmt * ((Math.pow(1 + r, n) - 1) / r));
+}
+function recalc() {
+  const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
+  const home = parseInt(document.getElementById('modeSel').value, 10) || 0;
+  const pct = parseInt(document.getElementById('savePct').value, 10) || 30;
+
+  document.getElementById('pctLbl').textContent = pct + '%';
+  const mood = document.getElementById('pctMood');
+  if (pct < 20) {
+    mood.textContent = '⚠️ 建議至少 20% 喔';
+    mood.className = 'badge badge-rose';
+  } else if (pct < 35) {
+    mood.textContent = '👍 穩健黃金比例';
+    mood.className = 'badge badge-mint';
+  } else {
+    mood.textContent = '🔥 財富自由加速模式！';
+    mood.className = 'badge';
+  }
+
+  const save = Math.round(sal * pct / 100);
+  const free = sal - save - home;
+  const daily = Math.round(Math.max(free, 0) / 30);
+
+  document.getElementById('saveAmt').textContent = '$' + save.toLocaleString();
+  document.getElementById('homeAmt').textContent = '$' + home.toLocaleString();
+  const freeEl = document.getElementById('freeAmt');
+  freeEl.textContent = (free < 0 ? '-$' : '$') + Math.abs(free).toLocaleString();
+  freeEl.style.color = free < 0 ? '#fb7185' : '#34d399';
+  document.getElementById('dailyTxt').textContent = free < 0
+    ? '⚠️ 超出本月薪資了，可微調先存比例'
+    : `平均每天可安心花 $${daily.toLocaleString()} 元，完全不用有罪惡感！`;
+
+  const totalBar = Math.max(sal, save + home, 1);
+  document.getElementById('bSave').style.width = Math.min(100, save / totalBar * 100).toFixed(1) + '%';
+  document.getElementById('bHome').style.width = Math.min(100, home / totalBar * 100).toFixed(1) + '%';
+  document.getElementById('bFree').style.width = Math.max(0, free / totalBar * 100).toFixed(1) + '%';
+
+  document.getElementById('f5').textContent = (fv(save, 5) / 10000).toFixed(1) + ' 萬';
+  document.getElementById('f10').textContent = (fv(save, 10) / 10000).toFixed(1) + ' 萬';
+}
+recalc();
+</script>
+</body>
+</html>
+"""
+
+LEARNING_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>🏆 終身學習獎勵與進修基金｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">✨ {{ brand }}</div>
+    <span class="badge">🏆 終身學習獎勵基金</span>
+  </div>
+
+  <div class="card card-gold">
+    <div class="sec-title">🌟 只要你願意持續學習，媽媽永遠為你喝采！</div>
+    <div class="muted" style="color:#fef3c7;">
+      這筆獎勵金獨立於 86.8 萬起跑額度之外，<b>迎昕與力宇終身適用、不限證照類型</b>！不論是完成大學學業、考取專業證照、語言檢定、金融／技能課程，只要值得鼓勵都可以隨時申請！
+    </div>
+    <div class="sub-grid-3" style="margin-top:12px;">
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">大學畢業／高階證照</div>
+        <div class="mini-val gold-txt">${{ "{:,}".format(cfg.reward_high) }}</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">中階證照／語檢</div>
+        <div class="mini-val pos">${{ "{:,}".format(cfg.reward_mid) }}</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">技能課程／初階</div>
+        <div class="mini-val" style="color:#7dd3fc;">${{ "{:,}".format(cfg.reward_low) }}</div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:10px;">
+      💡 <b>力宇專屬提醒</b>：未來若你想去念書、進修或考專業執照，也可以隨時向媽媽申請動用你的 <b>86.8 萬成年起跑基金</b> 作為學費支持！
+    </div>
+  </div>
+
+  <!-- 榮譽紀錄 -->
+  <div class="card">
+    <div class="sec-title">🎖️ 小宇宙學習榮譽牆</div>
+    {% for r in records %}
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;">
+          {{ r.member }}・{{ r.title }}
+        </div>
+        <div class="muted">{{ r.date }}｜{{ r.category }}｜{{ r.note }}</div>
+      </div>
+      <div style="text-align:right;min-width:84px;">
+        {% if r.status == '已核發' %}
+          <span class="badge badge-mint">已核發 ${{ "{:,}".format(r.approved_amt) }}</span>
+        {% elif r.status == '待審核' %}
+          <span class="badge badge-rose">審核中</span>
+        {% else %}
+          <span class="badge">{{ r.status }}</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- 線上提出申請 -->
+  <div class="card">
+    <div class="sec-title">📝 提出學習獎勵／證照申請</div>
+    <label class="fld-label">申請人</label>
+    <select id="apMember">
+      <option value="迎昕" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕</option>
+      <option value="力宇" {% if role=='力宇' %}selected{% endif %}>🧑 力宇</option>
+    </select>
+    <label class="fld-label">獎勵級距（參考，媽媽會依難度核定）</label>
+    <select id="apTier">
+      <option value="大學畢業或高階證照|{{ cfg.reward_high }}">大學畢業／高階證照（建議 ${{ "{:,}".format(cfg.reward_high) }}）</option>
+      <option value="中階證照或語檢|{{ cfg.reward_mid }}">中階證照／語言檢定（建議 ${{ "{:,}".format(cfg.reward_mid) }}）</option>
+      <option value="技能進修或初階證照|{{ cfg.reward_low }}">技能課程／初階證照（建議 ${{ "{:,}".format(cfg.reward_low) }}）</option>
+      <option value="自主進修提案|10000">其他值得鼓勵的證照／學習計畫（媽媽彈性核定）</option>
+    </select>
+    <label class="fld-label">證照／課程名稱與心得</label>
+    <input type="text" id="apTitle" placeholder="例：多益 750 分、丙級證照、投資理財實戰課...">
+    <button class="btn" style="margin-top:14px;" onclick="submitApply()">🚀 送出申請並通知媽媽 Sandy</button>
+    <div class="muted" style="margin-top:8px;text-align:center;">也可以直接把證照照片傳到 LINE 聊天室給媽媽看喔！</div>
+  </div>
+
+  <div class="nav-footer">
+    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
+    <a href="/family/calculator?role={{ role }}">📊 先存後花</a>
+    <a href="/family/charter">📜 理財公約</a>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 3000);
+}
+async function submitApply() {
+  const title = document.getElementById('apTitle').value.trim();
+  if (!title) { alert('請先填寫證照或學習項目名稱喔！'); return; }
+  const member = document.getElementById('apMember').value;
+  const [category, amt] = document.getElementById('apTier').value.split('|');
+  const res = await fetch('/family/api/learning_apply', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({member, category, title, amount: parseInt(amt, 10)})
+  });
+  const data = await res.json();
+  if (data.ok) {
+    showToast('✅ 已送出申請並通知媽媽 Sandy！');
+    document.getElementById('apTitle').value = '';
+    setTimeout(() => location.reload(), 1200);
+  } else {
+    alert('送出失敗：' + (data.error || '請稍後再試'));
+  }
+}
+</script>
+</body>
+</html>
+"""
+
+HOME_LEDGER_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>🏡 汐止養家透明帳本｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">✨ {{ brand }}</div>
+    <span class="badge badge-mint">🏡 汐止養家透明帳本</span>
+  </div>
+
+  <div class="card card-gold">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span class="muted" style="color:#fde68a;font-weight:700;">{{ month }} 汐止家真實維持成本</span>
+      <select id="mSel" onchange="location.href='/family/home_ledger?month='+this.value+'&role={{ role }}'" style="width:auto;padding:5px 10px;font-size:13px;">
+        {% for m in months %}
+        <option value="{{ m }}" {% if m==month %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="hero-num">NT$ {{ "{:,}".format(total_cost) }}</div>
+    <div class="muted" style="color:#fef3c7;">
+      經營一個溫暖的家，每個月光是房貸、管理費、水電與全家伙食就要花費近七、八萬元。把帳目公開透明，讓一家三口一起看見家的重量 💛
+    </div>
+
+    <div class="sub-grid-3" style="margin-top:12px;">
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">媽媽 Sandy 扛下</div>
+        <div class="mini-val gold-txt">${{ "{:,}".format(mom_share) }}</div>
+        <div class="muted" style="font-size:10px;">約 {{ mom_pct }}%</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">力宇本月分攤</div>
+        <div class="mini-val {% if liyu_paid > 0 %}pos{% else %}muted{% endif %}">${{ "{:,}".format(liyu_paid) }}</div>
+        <div class="muted" style="font-size:10px;">{{ liyu_status }}</div>
+      </div>
+      <div class="mini-box" style="text-align:center;">
+        <div class="mini-label">迎昕本月狀態</div>
+        <div class="mini-val" style="color:#7dd3fc;">${{ "{:,}".format(yingxin_paid) }}</div>
+        <div class="muted" style="font-size:10px;">{{ yingxin_status }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 明細列表 -->
+  <div class="card">
+    <div class="sec-title">🧾 {{ month }} 家庭公費支出明細</div>
+    {% if items %}
+      {% for it in items %}
+      <div class="row-item">
+        <div>
+          <div style="font-weight:700;font-size:14px;">{{ it.item }} <span class="badge" style="font-size:10px;padding:2px 6px;">{{ it.category }}</span></div>
+          <div class="muted">{{ it.date }}｜付款：{{ it.payer }}{% if it.note %}｜{{ it.note }}{% endif %}</div>
+        </div>
+        <div style="font-weight:800;font-size:15px;">${{ "{:,}".format(it.amount) }}</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">本月尚未記錄其他變動開銷。</div>
+    {% endif %}
+  </div>
+
+  <!-- 快速記一筆家用 / 全聯採買 -->
+  <div class="card">
+    <div class="sec-title">➕ 快速登記一筆家庭公費（全聯／水電／修繕）</div>
+    <label class="fld-label">分類</label>
+    <select id="exCat">
+      <option value="全聯家庭食材">🛒 全聯家庭食材（全家共食公費）</option>
+      <option value="水電瓦斯網路">💡 水電瓦斯網路</option>
+      <option value="日用品採買">🧻 日用品採買</option>
+      <option value="家電修繕">🔧 家電／房屋修繕</option>
+      <option value="家庭聚餐">🍽️ 家庭聚餐</option>
+    </select>
+    <label class="fld-label">品項說明</label>
+    <input type="text" id="exItem" placeholder="例：全聯買水果青菜牛奶、台電電費...">
+    <label class="fld-label">金額（元）</label>
+    <input type="number" id="exAmt" placeholder="850" min="1">
+    <label class="fld-label">登記者／採買人</label>
+    <select id="exPayer">
+      <option value="媽媽 Sandy" {% if role=='Sandy' %}selected{% endif %}>媽媽 Sandy</option>
+      <option value="媽媽(迎昕採買)" {% if role=='迎昕' %}selected{% endif %}>迎昕幫家裡採買（刷媽媽卡）</option>
+      <option value="力宇" {% if role=='力宇' %}selected{% endif %}>力宇</option>
+    </select>
+    <button class="btn btn-mint" style="margin-top:14px;" onclick="addExpense()">💾 記進汐止養家帳本</button>
+  </div>
+
+  <div class="nav-footer">
+    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
+    <a href="/family/calculator?role={{ role }}">📊 先存後花</a>
+    <a href="/family/charter">📜 理財公約</a>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+<script>
+async function addExpense() {
+  const category = document.getElementById('exCat').value;
+  const item = document.getElementById('exItem').value.trim() || category;
+  const amount = parseInt(document.getElementById('exAmt').value, 10) || 0;
+  const payer = document.getElementById('exPayer').value;
+  if (amount <= 0) { alert('請輸入正確金額喔！'); return; }
+  const res = await fetch('/family/api/add_expense', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({category, item, amount, payer, month: '{{ month }}'})
+  });
+  const data = await res.json();
+  if (data.ok) {
+    const t = document.getElementById('toast');
+    t.textContent = '✅ 已記進透明帳本！'; t.style.display = 'block';
+    setTimeout(() => location.reload(), 900);
+  } else {
+    alert('記錄失敗：' + (data.error || '請稍後再試'));
+  }
+}
+</script>
+</body>
+</html>
+"""
+
+CHARTER_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>📜 迎力(營利)小宇宙理財公約</title>
+  """ + BASE_STYLE + """
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">✨ {{ brand }}</div>
+    <span class="badge">📜 家族理財公約</span>
+  </div>
+
+  <div class="card card-gold" style="text-align:center;">
+    <img src="/family/avatar.jpg" alt="迎力(營利)小宇宙" style="width:116px;height:116px;border-radius:50%;border:3px solid #fde68a;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,0.4);margin-bottom:10px;">
+    <div style="font-size:20px;font-weight:900;color:#fde68a;margin-bottom:8px;">💛 寫給迎昕與力宇的話</div>
+    <div class="muted" style="color:#f1f5f9;font-size:13.5px;line-height:1.75;text-align:left;">
+      這個「迎力(營利)小宇宙」，是媽媽 Sandy 為我們一家三口打造的成長基地。
+      立下這份公約，不是為了跟你們斤斤計較，而是希望你們在出社會的第一天就學會：<b>「先存後花、認識複利、看見養家的重量」</b>，同時讓你們清清楚楚知道——<b>媽媽對姊弟倆的愛與支持，永遠公平、公開、透明。</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">⚖️ 一、兩姐弟完全平等的起跑支持</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      1. <b>紅包投資本金</b>：迎昕、力宇每人各 <b>NT$ {{ "{:,}".format(cfg.red_envelope) }}</b>，全數存放於各自名下的股票戶頭投資累積。<br>
+      2. <b>成年起跑額度</b>：每人同等 <b>NT$ {{ "{:,}".format(cfg.edu_quota) }}</b>。<br>
+      &nbsp;&nbsp;&nbsp;• <b>迎昕</b>：媽媽全力支持大學四年學雜費與生活住宿費。<br>
+      &nbsp;&nbsp;&nbsp;• <b>力宇</b>：媽媽以每月固定 <b>NT$ {{ "{:,}".format(cfg.dca_monthly) }}</b>（共 {{ cfg.dca_total }} 期，尾款補足 {{ "{:,}".format(cfg.edu_quota) }}）定期定額幫你存入投資戶；若未來想念書進修，隨時可由本額度核銷學費。
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">🔒 二、投資帳戶的守護與交棒原則</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      • 股票戶頭資產雖在你們各自名下，但在你們更加成熟之前，<b>現階段由媽媽 Sandy 統一保有保管權與投資操作權</b>，避免複利果實被一時衝動消費花掉。<br>
+      • <b>正式解鎖交棒條件</b>：<b>{{ cfg.unlock_rule }}</b>。<br>
+      • 隨時點開「💰 我的金庫」，都能即時看見自己資產的成長進度！
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">📊 三、領薪「先存後花」三桶金習慣</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      發薪隔天透過銀行預約自動轉帳，把錢分成三桶：<br>
+      1. <b>先存投資桶</b>（建議 25%～35%）→ 轉進自己的股票交割戶定期定額。<br>
+      2. <b>家用責任桶</b> → 依居住型態固定轉帳盡責。<br>
+      3. <b>安心零用錢桶</b> → 留在薪轉戶，開心花、無負擔！
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">🏡 四、汐止家共同分攤標準</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      • <b>學生就讀期（迎昕目前打工中）</b>：<b>NT$ 0</b>（免分攤家用；回汐止刷媽媽卡去全聯買全家食材歸家庭公費，感謝採買貢獻！）。<br>
+      • <b>假日回家型（力宇目前隔週回家）</b>：<b>NT$ {{ "{:,}".format(cfg.liyu_home) }}／月</b>。<br>
+      • <b>全住汐止家・大房（迎昕畢業上班後）</b>：<b>NT$ {{ "{:,}".format(cfg.full_big) }}／月</b>。<br>
+      • <b>全住汐止家・小房（未來力宇退伍全住）</b>：<b>NT$ {{ "{:,}".format(cfg.full_small) }}／月</b>（考量房間面積較小約 1/3）。
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">🏆 五、終身學習獎勵金（兩姐弟皆適用）</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      學習是一輩子的事，此獎金額外加碼、不設證照種類限制：<br>
+      • 大學畢業／高階專業證照：<b>NT$ {{ "{:,}".format(cfg.reward_high) }}</b><br>
+      • 中階證照／語言檢定：<b>NT$ {{ "{:,}".format(cfg.reward_mid) }}</b><br>
+      • 技能進修／初階證照：<b>NT$ {{ "{:,}".format(cfg.reward_low) }}</b><br>
+      只要有學習動力與成果，隨時都能拍照向媽媽提出申請！
+    </div>
+  </div>
+
+  <div class="nav-footer">
+    <a href="/family/vault?role=迎昕">💰 我的金庫</a>
+    <a href="/family/calculator">📊 先存後花</a>
+    <a href="/family/home_ledger">🏡 養家帳本</a>
+  </div>
+</div>
+</body>
+</html>
+"""
+
+MOM_SECRET_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>🎁 媽媽秘密愛心存摺與總控台｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">🔐 Sandy 媽媽專屬總控台</div>
+    <span class="badge badge-rose">僅媽媽可見・孩子無權限</span>
+  </div>
+
+  <div class="pill-nav">
+    <a class="pill-btn" href="/family/vault?role=迎昕&key={{ admin_key }}">👩 迎昕金庫</a>
+    <a class="pill-btn" href="/family/vault?role=力宇&key={{ admin_key }}">🧑 力宇金庫</a>
+    <a class="pill-btn secret-pill" href="/family/mom_secret?key={{ admin_key }}">🎁 秘密愛心存摺</a>
+  </div>
+
+  <!-- 隱藏愛心存摺總覽 -->
+  <div class="card card-secret">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-size:14px;font-weight:800;color:#fecdd3;">🎁 媽媽秘密愛心存摺（孝親家用秘密回存總庫）</span>
+      <span class="badge badge-rose">絕密驚喜</span>
+    </div>
+    <div class="hero-num">NT$ {{ "{:,}".format(secret_total) }}</div>
+    <div class="muted" style="color:#ffe4e6;">
+      孩子們以為每月交的 6,000／10,000 家用都貼進房貸了，其實媽媽一毛都沒花，全部幫他們悄悄存下來，留到未來買房／成家那天開箱給他們大驚喜！
+    </div>
+    <div class="sub-grid">
+      <div class="mini-box">
+        <div class="mini-label">👩 迎昕秘密存摺累積</div>
+        <div class="mini-val gold-txt">NT$ {{ "{:,}".format(secret_yx) }}</div>
+      </div>
+      <div class="mini-box">
+        <div class="mini-label">🧑 力宇秘密存摺累積</div>
+        <div class="mini-val pos">NT$ {{ "{:,}".format(secret_ly) }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. 待確認的家用打卡 -->
+  <div class="card">
+    <div class="sec-title">✅ 孩子家用打卡管理（一鍵確認＋密存愛心存摺）</div>
+    {% if checkins %}
+      {% for c in checkins %}
+      <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <b>{{ c.month }}｜{{ c.member }}</b>（公開家用 ${{ "{:,}".format(c.public_amt) }}）
+            <div class="muted">狀態：{{ c.status }}｜秘密回存：${{ "{:,}".format(c.secret_amt) }}</div>
+          </div>
+          {% if c.status == '已確認' %}
+            <span class="badge badge-mint">已確認</span>
+          {% else %}
+            <span class="badge badge-rose">待媽媽確認</span>
+          {% endif %}
+        </div>
+        {% if c.status != '已確認' %}
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 確認收到並100%密存愛心存摺</button>
+          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">僅記補貼家用</button>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">目前還沒有孩子回報家用打卡紀錄。當力宇或迎昕在 LINE 點「我已轉帳本月家用」時，就會出現在這裡！</div>
+    {% endif %}
+
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
+      <div style="font-size:13px;font-weight:700;color:#fecdd3;margin-bottom:6px;">➕ 媽媽手動補記一筆家用＋秘密回存</div>
+      <div class="sub-grid" style="margin-top:0;">
+        <select id="scMember">
+          <option value="力宇">🧑 力宇（$6,000）</option>
+          <option value="迎昕">👩 迎昕（$10,000）</option>
+        </select>
+        <input type="number" id="scAmt" value="6000" placeholder="金額">
+      </div>
+      <input type="text" id="scNote" placeholder="私密備註（例：已幫他轉買0050、存在媽媽秘密專戶）" style="margin-top:8px;">
+      <button class="btn btn-rose" style="margin-top:8px;" onclick="addManualSecret()">🎁 記帳：公開記家用＋隱藏入秘密存摺</button>
+    </div>
+  </div>
+
+  <!-- 2. 一鍵更新 0050 持股與交割戶現金 -->
+  <div class="card">
+    <div class="sec-title">📦 一鍵更新迎昕／力宇 0050 實際股數與現金</div>
+    <div class="muted" style="margin-bottom:10px;">查完券商 App 後直接填在這裡按儲存，就會自動寫進 Google 試算表並即時重算兩人的金庫市值！</div>
+    {% for h in holdings %}
+    <div style="background:rgba(15,23,42,0.55);border-radius:12px;padding:10px;margin-bottom:10px;border:1px solid rgba(255,255,255,0.08);">
+      <div style="font-weight:800;font-size:13.5px;color:#fde68a;margin-bottom:6px;">
+        {{ h.member }}・{{ h.category }}（{{ h.ticker }} {{ h.name }}）
+      </div>
+      <div class="sub-grid-3" style="margin-top:0;">
+        <div>
+          <div class="mini-label">{% if h.ticker=='CASH' %}現金金額{% else %}實際股數{% endif %}</div>
+          <input type="number" id="sh_{{ h.row }}" value="{{ h.shares }}" style="padding:7px 8px;font-size:14px;">
+        </div>
+        <div>
+          <div class="mini-label">投入總本金</div>
+          <input type="number" id="co_{{ h.row }}" value="{{ h.cost }}" style="padding:7px 8px;font-size:14px;">
+        </div>
+        <div>
+          <div class="mini-label">累積股息</div>
+          <input type="number" id="dv_{{ h.row }}" value="{{ h.div }}" style="padding:7px 8px;font-size:14px;">
+        </div>
+      </div>
+      <button class="btn btn-sm" style="margin-top:8px;width:100%;" onclick="saveHolding({{ h.row }}, '{{ h.member }} {{ h.category }}')">💾 更新這筆持股／現金</button>
+    </div>
+    {% endfor %}
+  </div>
+
+  <!-- 3. 力宇 18,000 起跑定期定額進度控制 -->
+  <div class="card">
+    <div class="sec-title">🚀 力宇 86.8 萬起跑定期定額（每月 $18,000）</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div>
+        <div style="font-weight:800;font-size:16px;">目前已完成：<span id="dcaDoneTxt" class="gold-txt">{{ cfg.dca_done }}</span> / {{ cfg.dca_total }} 期</div>
+        <div class="muted">累積撥款 NT$ {{ "{:,}".format(cfg.dca_done * cfg.dca_monthly) }}</div>
+      </div>
+      <button class="btn btn-mint btn-sm" onclick="bumpDca(1)">➕ 本月已撥款 (+1期)</button>
+    </div>
+  </div>
+
+  <!-- 4. 待審核學習獎勵 -->
+  <div class="card">
+    <div class="sec-title">🏆 學習獎勵申請審核</div>
+    {% if pending_learning %}
+      {% for r in pending_learning %}
+      <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+        <div><b>{{ r.member }}・{{ r.title }}</b>（{{ r.category }}｜建議 ${{ "{:,}".format(r.suggest_amt) }}）</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="number" id="lrn_{{ r.id }}" value="{{ r.suggest_amt }}" style="width:130px;padding:8px;">
+          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="approveLearning('{{ r.id }}')">✅ 核准並通知孩子</button>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">目前沒有待審核的學習獎勵申請。</div>
+    {% endif %}
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+const ADMIN_KEY = '{{ admin_key }}';
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 2600);
+}
+async function confirmCheckin(id, mode) {
+  const res = await fetch('/family/api/mom_confirm_checkin?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({id, mode})
+  });
+  const d = await res.json();
+  if (d.ok) { toast('✅ 已確認並同步更新！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '更新失敗');
+}
+async function addManualSecret() {
+  const member = document.getElementById('scMember').value;
+  const amount = parseInt(document.getElementById('scAmt').value, 10) || 0;
+  const note = document.getElementById('scNote').value.trim() || '媽媽秘密幫你回存';
+  if (amount <= 0) { alert('請輸入金額'); return; }
+  const res = await fetch('/family/api/mom_add_secret?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({member, amount, note})
+  });
+  const d = await res.json();
+  if (d.ok) { toast('🎁 已寫入公開帳本＋媽媽秘密存摺！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '失敗');
+}
+async function saveHolding(row, label) {
+  const shares = parseFloat(document.getElementById('sh_' + row).value) || 0;
+  const cost = parseInt(document.getElementById('co_' + row).value, 10) || 0;
+  const div = parseInt(document.getElementById('dv_' + row).value, 10) || 0;
+  const res = await fetch('/family/api/mom_update_holding?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({row, shares, cost, div})
+  });
+  const d = await res.json();
+  if (d.ok) { toast('✅ 已更新 ' + label); }
+  else alert(d.error || '更新失敗');
+}
+async function bumpDca(delta) {
+  const res = await fetch('/family/api/mom_update_dca?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({delta})
+  });
+  const d = await res.json();
+  if (d.ok) { toast('✅ 已更新為第 ' + d.done + ' 期！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '更新失敗');
+}
+async function approveLearning(id) {
+  const amt = parseInt(document.getElementById('lrn_' + id).value, 10) || 0;
+  const res = await fetch('/family/api/mom_approve_learning?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({id, amount: amt})
+  });
+  const d = await res.json();
+  if (d.ok) { toast('🎉 已核准並發送通知！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '核准失敗');
+}
+</script>
+</body>
+</html>
+"""

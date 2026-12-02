@@ -1,0 +1,1213 @@
+"""
+迎力(營利)小宇宙 — 一家三口（Sandy・迎昕・力宇）專屬理財與養家透明系統
+掛載為 Flask Blueprint (url_prefix="/family")，服務 LINE 官方帳號 @077zggzv
+"""
+
+import os
+import re
+import json
+import base64
+import logging
+import threading
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from flask import Blueprint, request, abort, render_template_string, jsonify, send_file
+from linebot import LineBotApi, WebhookHandler
+from linebot.exceptions import InvalidSignatureError
+from linebot.models import (
+    MessageEvent, TextMessage, ImageMessage, TextSendMessage,
+    FlexSendMessage, FollowEvent
+)
+import gspread
+
+from .templates import (
+    VAULT_HTML, CALCULATOR_HTML, LEARNING_HTML,
+    HOME_LEDGER_HTML, CHARTER_HTML, MOM_SECRET_HTML
+)
+
+TW_TZ = timezone(timedelta(hours=8))
+logger = logging.getLogger("family_home")
+
+family_bp = Blueprint("family_home", __name__)
+
+# ==================== 環境設定 ====================
+FAMILY_LINE_ACCESS_TOKEN = os.environ.get(
+    "FAMILY_LINE_CHANNEL_ACCESS_TOKEN",
+    "mvPNDntah+ry3krkhP0XYN/Ex3952Fqo6H454nwYTwGPlyOPUcx8dhW/708V3nalXVLLWi8Sqt/zfiXZ/WkaBNftApzEbiN1n8XOTZoMvMKGTyYLtoG674w+dukYmjU52n/7Pe+FTmNc77Xymlx5FwdB04t89/1O/w1cDnyilFU="
+)
+FAMILY_LINE_SECRET = os.environ.get(
+    "FAMILY_LINE_CHANNEL_SECRET",
+    "f55dd65b985ddbf08b49e186c852807c"
+)
+FAMILY_SHEET_ID = os.environ.get(
+    "FAMILY_SHEET_ID",
+    "1s49ElQXNZxvUcBqWwY8QU_WB5P9pii8j35ts3TCs_gQ"
+)
+ADMIN_KEY = os.environ.get("FAMILY_ADMIN_KEY", "sandy_mom_0225")
+MOM_PASSCODE = os.environ.get("FAMILY_MOM_PASSCODE", "0225")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+
+BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://sandy-line-bot.onrender.com").rstrip("/")
+if not BASE_URL.startswith("https://"):
+    BASE_URL = "https://" + BASE_URL.split("://")[-1]
+
+line_bot_api = LineBotApi(FAMILY_LINE_ACCESS_TOKEN)
+handler = WebhookHandler(FAMILY_LINE_SECRET)
+
+# Webhook 去重
+_seen_tokens = set()
+_seen_lock = threading.Lock()
+
+
+def _is_dup(token):
+    if not token:
+        return False
+    with _seen_lock:
+        if token in _seen_tokens:
+            return True
+        _seen_tokens.add(token)
+        if len(_seen_tokens) > 500:
+            _seen_tokens.clear()
+        return False
+
+
+def tw_now():
+    return datetime.now(TW_TZ)
+
+
+def tw_today():
+    return tw_now().strftime("%Y-%m-%d")
+
+
+def tw_month():
+    return tw_now().strftime("%Y-%m")
+
+
+def tw_now_str():
+    return tw_now().strftime("%Y-%m-%d %H:%M")
+
+
+def parse_num(v, default=0.0):
+    if v is None:
+        return default
+    s = str(v).replace(",", "").replace("$", "").replace("NT", "").replace("%", "").strip()
+    if not s or s.startswith("#"):
+        return default
+    try:
+        return float(s)
+    except Exception:
+        return default
+
+
+def parse_int(v, default=0):
+    return int(round(parse_num(v, default)))
+
+
+# ==================== Google Sheets 連線 ====================
+_gc = None
+_sh = None
+
+
+def get_sheet():
+    global _gc, _sh
+    if _sh:
+        return _sh
+    try:
+        if not _gc:
+            env_creds = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS_JSON")
+            if env_creds:
+                from google.oauth2.service_account import Credentials
+                creds = Credentials.from_service_account_info(
+                    json.loads(env_creds),
+                    scopes=["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+                )
+                _gc = gspread.authorize(creds)
+            else:
+                root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                cred_path = os.path.join(root_dir, "credentials.json")
+                _gc = gspread.service_account(filename=cred_path)
+        _sh = _gc.open_by_key(FAMILY_SHEET_ID)
+        return _sh
+    except Exception as e:
+        logger.error(f"[Family] Sheet connect error: {e}")
+        return None
+
+
+def get_ws(title):
+    sh = get_sheet()
+    if not sh:
+        return None
+    try:
+        return sh.worksheet(title)
+    except Exception as e:
+        logger.error(f"[Family] Missing worksheet {title}: {e}")
+        return None
+
+
+# ==================== 資料讀取層 ====================
+def load_config():
+    cfg = {
+        "brand": "迎力(營利)小宇宙",
+        "red_envelope": 350000,
+        "edu_quota": 868000,
+        "dca_monthly": 18000,
+        "dca_total": 48,
+        "dca_done": 1,
+        "liyu_home": 6000,
+        "yingxin_home": 0,
+        "full_big": 10000,
+        "full_small": 8000,
+        "mortgage": 58900,
+        "mgmt_fee": 7307,
+        "reward_high": 30000,
+        "reward_mid": 15000,
+        "reward_low": 5000,
+        "unlock_rule": "滿30歲，或買房頭期款／成家／進修創業經媽媽同意",
+        "cagr": 7,
+    }
+    ws = get_ws("小宇宙_成員與設定")
+    if not ws:
+        return cfg
+    mapping = {
+        "品牌名稱": ("brand", str),
+        "每人紅包起跑本金": ("red_envelope", parse_int),
+        "每人成年起跑額度": ("edu_quota", parse_int),
+        "力宇起跑定期定額月金額": ("dca_monthly", parse_int),
+        "力宇起跑總期數": ("dca_total", parse_int),
+        "力宇起跑已完成期數": ("dca_done", parse_int),
+        "力宇目前月家用": ("liyu_home", parse_int),
+        "迎昕目前月家用": ("yingxin_home", parse_int),
+        "全住大房月家用": ("full_big", parse_int),
+        "全住小房月家用": ("full_small", parse_int),
+        "汐止每月固定房貸": ("mortgage", parse_int),
+        "汐止每月管理費": ("mgmt_fee", parse_int),
+        "獎勵_大學畢業或高階證照": ("reward_high", parse_int),
+        "獎勵_中階證照或語檢": ("reward_mid", parse_int),
+        "獎勵_技能進修或初階證照": ("reward_low", parse_int),
+        "帳戶解鎖條件": ("unlock_rule", str),
+        "預計複利年化報酬率": ("cagr", parse_int),
+    }
+    try:
+        rows = ws.get_all_values()
+        for r in rows[1:]:
+            if len(r) >= 2 and r[0].strip() in mapping:
+                k, fn = mapping[r[0].strip()]
+                if r[1].strip():
+                    cfg[k] = fn(r[1].strip())
+    except Exception as e:
+        logger.error(f"[Family] load_config error: {e}")
+    return cfg
+
+
+def load_bindings():
+    """回傳 {user_id: role}"""
+    res = {}
+    ws = get_ws("小宇宙_成員LINE綁定")
+    if not ws:
+        return res
+    try:
+        for r in ws.get_all_values()[1:]:
+            if len(r) >= 2 and r[0].strip():
+                res[r[0].strip()] = r[1].strip()
+    except Exception as e:
+        logger.error(f"[Family] load_bindings error: {e}")
+    return res
+
+
+def save_binding(user_id, role, display_name=""):
+    ws = get_ws("小宇宙_成員LINE綁定")
+    if not ws:
+        return False
+    try:
+        rows = ws.get_all_values()
+        for idx, r in enumerate(rows[1:], start=2):
+            if r and r[0].strip() == user_id:
+                ws.update(values=[[user_id, role, display_name or role, tw_now_str()]], range_name=f"A{idx}:D{idx}")
+                return True
+        ws.append_row([user_id, role, display_name or role, tw_now_str()], value_input_option="USER_ENTERED")
+        return True
+    except Exception as e:
+        logger.error(f"[Family] save_binding error: {e}")
+        return False
+
+
+def get_mom_user_ids():
+    bindings = load_bindings()
+    return [uid for uid, role in bindings.items() if role == "Sandy"]
+
+
+def get_member_user_ids(member_name):
+    bindings = load_bindings()
+    return [uid for uid, role in bindings.items() if role == member_name]
+
+
+def load_holdings(member_filter=None):
+    ws = get_ws("小宇宙_子女金庫與持股")
+    items = []
+    if not ws:
+        return items
+    try:
+        rows = ws.get_all_values()
+        for idx, r in enumerate(rows[1:], start=2):
+            if len(r) < 6 or not r[0].strip():
+                continue
+            r = r + [""] * (10 - len(r))
+            m = r[0].strip()
+            if member_filter and m != member_filter:
+                continue
+            ticker = r[2].strip()
+            shares = parse_num(r[4], 0)
+            cost = parse_int(r[5], 0)
+            price = parse_num(r[6], 1 if ticker == "CASH" else 0)
+            val = parse_int(r[7], round(shares * price))
+            div = parse_int(r[8], 0)
+            items.append({
+                "row": idx,
+                "member": m,
+                "category": r[1].strip(),
+                "ticker": ticker,
+                "name": r[3].strip(),
+                "shares": int(shares) if float(shares).is_integer() else round(shares, 2),
+                "cost": cost,
+                "price": round(price, 2),
+                "value": val,
+                "div": div,
+                "note": r[9].strip(),
+            })
+    except Exception as e:
+        logger.error(f"[Family] load_holdings error: {e}")
+    return items
+
+
+def summarize_holdings(holdings):
+    stock_val = sum(h["value"] for h in holdings if h["ticker"] != "CASH")
+    cash_val = sum(h["value"] for h in holdings if h["ticker"] == "CASH")
+    total_val = stock_val + cash_val
+    total_cost = sum(h["cost"] for h in holdings)
+    total_div = sum(h["div"] for h in holdings)
+    total_gain = (total_val - total_cost) + total_div
+    roi_pct = round((total_gain / total_cost) * 100, 1) if total_cost > 0 else 0.0
+    return {
+        "stock_value": stock_val,
+        "cash_value": cash_val,
+        "total_value": total_val,
+        "total_cost": total_cost,
+        "total_div": total_div,
+        "total_gain": total_gain,
+        "roi_pct": roi_pct,
+    }
+
+
+def load_home_expenses(target_month=None):
+    ws = get_ws("小宇宙_養家月度帳本")
+    items = []
+    months = set()
+    cur_m = tw_month()
+    months.add(cur_m)
+    if not ws:
+        return items, sorted(months, reverse=True)
+    try:
+        for r in ws.get_all_values()[1:]:
+            if len(r) < 5 or not r[0].strip():
+                continue
+            r = r + [""] * (7 - len(r))
+            m = r[1].strip() or r[0].strip()[:7]
+            months.add(m)
+            if target_month and m != target_month:
+                continue
+            items.append({
+                "date": r[0].strip(),
+                "month": m,
+                "category": r[2].strip(),
+                "item": r[3].strip(),
+                "amount": parse_int(r[4], 0),
+                "payer": r[5].strip() or "媽媽 Sandy",
+                "note": r[6].strip(),
+            })
+    except Exception as e:
+        logger.error(f"[Family] load_home_expenses error: {e}")
+    return items, sorted(months, reverse=True)
+
+
+def load_checkins(include_secret=False):
+    """STRICT PRIVACY: include_secret 僅在媽媽驗證通過時才能設為 True"""
+    ws = get_ws("小宇宙_家用打卡與隱藏存摺")
+    items = []
+    if not ws:
+        return items
+    try:
+        for idx, r in enumerate(ws.get_all_values()[1:], start=2):
+            if len(r) < 5 or not r[0].strip():
+                continue
+            r = r + [""] * (9 - len(r))
+            rec = {
+                "row": idx,
+                "id": r[0].strip(),
+                "month": r[1].strip(),
+                "member": r[2].strip(),
+                "public_amt": parse_int(r[3], 0),
+                "status": r[4].strip(),
+                "confirm_time": r[5].strip(),
+            }
+            if include_secret:
+                rec["secret_amt"] = parse_int(r[6], 0)
+                rec["secret_dest"] = r[7].strip()
+                rec["secret_note"] = r[8].strip()
+            items.append(rec)
+    except Exception as e:
+        logger.error(f"[Family] load_checkins error: {e}")
+    return items
+
+
+def load_learning():
+    ws = get_ws("小宇宙_學習獎勵紀錄")
+    items = []
+    if not ws:
+        return items
+    try:
+        for idx, r in enumerate(ws.get_all_values()[1:], start=2):
+            if len(r) < 5 or not r[0].strip():
+                continue
+            r = r + [""] * (9 - len(r))
+            items.append({
+                "row": idx,
+                "id": r[0].strip(),
+                "date": r[1].strip(),
+                "member": r[2].strip(),
+                "category": r[3].strip(),
+                "title": r[4].strip(),
+                "suggest_amt": parse_int(r[5], 0),
+                "status": r[6].strip(),
+                "approved_amt": parse_int(r[7], 0),
+                "note": r[8].strip(),
+            })
+    except Exception as e:
+        logger.error(f"[Family] load_learning error: {e}")
+    return items
+
+
+# ==================== Gemini 發票辨識（可選）====================
+def analyze_family_receipt(image_bytes):
+    if not GEMINI_API_KEY:
+        return None
+    try:
+        b64_img = base64.b64encode(image_bytes).decode("utf-8")
+        prompt = """
+你是台灣家庭記帳收據辨識專家。請辨識圖片中的「最終實付總金額」、「主要購買品項（10字內）」與「分類」。
+分類僅限 5 選 1：全聯家庭食材、水電瓦斯網路、日用品採買、家電修繕、家庭聚餐。
+請只回傳純 JSON，不要任何額外文字：
+{"item": "全聯水果青菜牛奶", "amount": 850, "category": "全聯家庭食材"}
+"""
+        body = {
+            "contents": [{
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}}
+                ]
+            }],
+            "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"}
+        }
+        for model in ["gemini-2.0-flash", "gemini-1.5-flash"]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+                req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                    txt = res["candidates"][0]["content"]["parts"][0]["text"]
+                    txt = re.sub(r"```json\s*|\s*```", "", txt).strip()
+                    d = json.loads(txt)
+                    if parse_int(d.get("amount"), 0) > 0:
+                        return {
+                            "item": str(d.get("item", "家庭採買")).strip(),
+                            "amount": parse_int(d.get("amount"), 0),
+                            "category": str(d.get("category", "全聯家庭食材")).strip(),
+                        }
+            except Exception:
+                continue
+    except Exception as e:
+        logger.error(f"[Family] Gemini OCR error: {e}")
+    return None
+
+
+# ==================== LINE Flex 卡片建構 ====================
+def make_card(alt_text, header_title, header_bg, body_rows, buttons):
+    body_contents = []
+    for label, val, color in body_rows:
+        if label == "---":
+            body_contents.append({"type": "separator", "margin": "md", "color": "#E2E8F0"})
+            continue
+        if not label:
+            body_contents.append({
+                "type": "text", "text": str(val), "wrap": True,
+                "size": "sm", "color": color or "#334155", "margin": "sm"
+            })
+        else:
+            body_contents.append({
+                "type": "box", "layout": "baseline", "margin": "sm",
+                "contents": [
+                    {"type": "text", "text": str(label), "size": "sm", "color": "#64748B", "flex": 4},
+                    {"type": "text", "text": str(val), "size": "sm", "weight": "bold", "color": color or "#0F172A", "flex": 6, "align": "end", "wrap": True},
+                ]
+            })
+    footer_contents = []
+    for btn in buttons:
+        action = (
+            {"type": "uri", "label": btn["label"], "uri": btn["uri"]}
+            if btn["type"] == "uri"
+            else {"type": "message", "label": btn["label"], "text": btn["text"]}
+        )
+        footer_contents.append({
+            "type": "button",
+            "style": btn.get("style", "primary"),
+            "color": btn.get("color", "#D97706"),
+            "height": "sm",
+            "margin": "sm",
+            "action": action,
+        })
+    bubble = {
+        "type": "bubble",
+        "header": {
+            "type": "box", "layout": "vertical", "backgroundColor": header_bg, "paddingAll": "15px",
+            "contents": [
+                {"type": "text", "text": "✨ 迎力(營利)小宇宙", "color": "#FDE68A", "size": "xs", "weight": "bold"},
+                {"type": "text", "text": header_title, "color": "#FFFFFF", "size": "lg", "weight": "bold", "margin": "xs"},
+            ]
+        },
+        "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body_contents},
+        "footer": {"type": "box", "layout": "vertical", "paddingAll": "12px", "contents": footer_contents}
+    }
+    return FlexSendMessage(alt_text=alt_text, contents=bubble)
+
+
+def build_welcome_binding_card():
+    return make_card(
+        "歡迎加入迎力(營利)小宇宙！請選擇您的身分",
+        "歡迎來到我們一家三口的小宇宙 🚀",
+        "#1E1B4B",
+        [
+            ("", "這裡記錄了迎昕與力宇的複利金庫、先存後花計算器、終身學習獎勵與汐止養家透明帳本！", "#1E293B"),
+            ("---", "", ""),
+            ("", "請先點選下方按鈕綁定您的專屬身分（綁定一次即可）：", "#475569"),
+        ],
+        [
+            {"type": "message", "label": "👩 我是姊姊 迎昕", "text": "我是姊姊 迎昕", "color": "#0284C7"},
+            {"type": "message", "label": "🧑 我是弟弟 力宇", "text": "我是弟弟 力宇", "color": "#059669"},
+            {"type": "message", "label": "👑 我是媽媽 Sandy（需輸入密碼）", "text": "媽媽綁定說明", "style": "secondary", "color": "#E2E8F0"},
+        ]
+    )
+
+
+def build_vault_card(role):
+    cfg = load_config()
+    if role == "Sandy":
+        h_yx = summarize_holdings(load_holdings("迎昕"))
+        h_ly = summarize_holdings(load_holdings("力宇"))
+        return make_card(
+            "迎力(營利)小宇宙｜兩姐弟金庫總覽",
+            "💰 媽媽總覽：兩姐弟即時金庫",
+            "#1E1B4B",
+            [
+                ("👩 迎昕總資產", f"NT$ {h_yx['total_value']:,}", "#0F172A"),
+                ("   損益＋股息", f"{'+' if h_yx['total_gain']>=0 else ''}{h_yx['total_gain']:,} ({h_yx['roi_pct']}%)", "#059669" if h_yx["total_gain"] >= 0 else "#E11D48"),
+                ("---", "", ""),
+                ("🧑 力宇總資產", f"NT$ {h_ly['total_value']:,}", "#0F172A"),
+                ("   損益＋股息", f"{'+' if h_ly['total_gain']>=0 else ''}{h_ly['total_gain']:,} ({h_ly['roi_pct']}%)", "#059669" if h_ly["total_gain"] >= 0 else "#E11D48"),
+                ("   起跑定期定額", f"已完成 {cfg['dca_done']}/{cfg['dca_total']} 期（每月$18,000）", "#D97706"),
+            ],
+            [
+                {"type": "uri", "label": "📊 開啟兩姐弟金庫儀表板", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote('迎昕')}&key={ADMIN_KEY}", "color": "#D97706"},
+                {"type": "uri", "label": "🎁 媽媽秘密愛心存摺＆更新股數", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#BE123C"},
+            ]
+        )
+    target = role if role in ("迎昕", "力宇") else "迎昕"
+    s = summarize_holdings(load_holdings(target))
+    extra_row = (
+        ("🎓 成年起跑支持", "大學4年全額支持中", "#0284C7")
+        if target == "迎昕"
+        else ("🚀 86.8萬起跑金", f"定期定額 {cfg['dca_done']}/{cfg['dca_total']} 期", "#D97706")
+    )
+    return make_card(
+        f"{target}的複利金庫即時總覽",
+        f"💰 {target}的金庫與複利成長",
+        "#1E1B4B",
+        [
+            ("💎 證券戶總資產", f"NT$ {s['total_value']:,}", "#D97706"),
+            ("📦 股票／現金", f"${s['stock_value']:,} ／ ${s['cash_value']:,}", "#334155"),
+            ("📈 損益＋股息", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,} ({s['roi_pct']}%)", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
+            extra_row,
+            ("---", "", ""),
+            ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看持股明細與 30 歲複利魔法曲線！", "#475569"),
+        ],
+        [
+            {"type": "uri", "label": "✨ 展開我的金庫與複利成長圖", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote(target)}", "color": "#D97706"},
+        ]
+    )
+
+
+def build_calc_card(role):
+    target = role if role in ("迎昕", "力宇") else "力宇"
+    return make_card(
+        "領薪先存後花計算器",
+        "📊 領薪先存後花・三桶金計算器",
+        "#0C4A6E",
+        [
+            ("", "發薪日最重要的第一個習慣：先存下未來的底氣、盡完對家的責任，剩下的每一塊錢都能開心安心花！", "#1E293B"),
+            ("---", "", ""),
+            ("🟦 第一桶先存", "自動轉進媽媽代管股票交割戶", "#0284C7"),
+            ("🟧 第二桶家用", "力宇$6,000／迎昕畢業後$10,000", "#D97706"),
+            ("🟩 第三桶零用", "算出每天可安心花多少錢！", "#059669"),
+        ],
+        [
+            {"type": "uri", "label": "🧮 開啟先存後花互動計算器", "uri": f"{BASE_URL}/family/calculator?role={urllib.parse.quote(target)}", "color": "#0284C7"},
+        ]
+    )
+
+
+def build_learning_card(role):
+    cfg = load_config()
+    target = role if role in ("迎昕", "力宇") else "迎昕"
+    return make_card(
+        "終身學習獎勵與進修基金",
+        "🏆 終身學習獎勵與進修基金",
+        "#7C2D12",
+        [
+            ("", "迎昕與力宇終身適用、不限證照類型！只要願意持續學習，媽媽永遠為你們加碼喝采：", "#1E293B"),
+            ("🎓 大學畢業／高階", f"NT$ {cfg['reward_high']:,}", "#D97706"),
+            ("📜 中階證照／語檢", f"NT$ {cfg['reward_mid']:,}", "#059669"),
+            ("💡 技能進修／初階", f"NT$ {cfg['reward_low']:,}", "#0284C7"),
+        ],
+        [
+            {"type": "uri", "label": "🏆 查看榮譽牆＆提出獎勵申請", "uri": f"{BASE_URL}/family/learning?role={urllib.parse.quote(target)}", "color": "#D97706"},
+        ]
+    )
+
+
+def build_home_ledger_card(role):
+    m = tw_month()
+    items, _ = load_home_expenses(m)
+    total = sum(i["amount"] for i in items)
+    checkins = [c for c in load_checkins(include_secret=False) if c["month"] == m and c["status"] == "已確認"]
+    ly_paid = sum(c["public_amt"] for c in checkins if c["member"] == "力宇")
+    yx_paid = sum(c["public_amt"] for c in checkins if c["member"] == "迎昕")
+    mom_share = max(0, total - ly_paid - yx_paid)
+    return make_card(
+        f"{m} 汐止養家透明帳本",
+        f"🏡 汐止養家透明帳本（{m}）",
+        "#064E3B",
+        [
+            ("🏠 本月養家總支出", f"NT$ {total:,}", "#0F172A"),
+            ("👑 媽媽 Sandy 扛下", f"NT$ {mom_share:,}", "#D97706"),
+            ("🧑 力宇本月分攤", f"NT$ {ly_paid:,}" if ly_paid else "待打卡 ($6,000)", "#059669" if ly_paid else "#64748B"),
+            ("👩 迎昕本月狀態", f"NT$ {yx_paid:,}" if yx_paid else "學生期免分攤✨", "#0284C7"),
+            ("---", "", ""),
+            ("", "公開呈現房貸、管理費、水電與全聯全家食材支出，讓一家三口一起看見家的重量 💛", "#475569"),
+        ],
+        [
+            {"type": "uri", "label": "📖 查看完整養家明細＆記一筆", "uri": f"{BASE_URL}/family/home_ledger?month={m}&role={urllib.parse.quote(role or '迎昕')}", "color": "#059669"},
+        ]
+    )
+
+
+def build_report_card(role):
+    btns = [
+        {"type": "message", "label": "💸 我已轉帳本月家用（一鍵打卡）", "text": "我已轉帳本月家用", "color": "#059669"},
+        {"type": "message", "label": "📸 拍全聯／帳單記帳說明", "text": "怎麼拍帳單", "color": "#0284C7"},
+        {"type": "uri", "label": "📝 申請學習／證照獎勵", "uri": f"{BASE_URL}/family/learning?role={urllib.parse.quote(role or '迎昕')}", "color": "#D97706"},
+    ]
+    if role == "Sandy":
+        btns.append({
+            "type": "uri",
+            "label": "🎁 媽媽秘密愛心存摺＆更新股數",
+            "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}",
+            "color": "#BE123C"
+        })
+    return make_card(
+        "每月家用回報與拍帳單",
+        "✅ 每月回報・拍全聯發票記帳",
+        "#312E81",
+        [
+            ("", "1️⃣ 銀行自動轉帳家用後，點下方「我已轉帳本月家用」，媽媽確認即可累積盡責月數🔥", "#1E293B"),
+            ("", "2️⃣ 幫家裡去全聯買菜或繳水電費？直接打字「全聯 850」或把發票拍照傳進聊天室，立刻記進養家公費帳本！", "#334155"),
+        ],
+        btns
+    )
+
+
+def build_charter_card():
+    return make_card(
+        "迎力(營利)小宇宙理財公約",
+        "📜 迎力(營利)小宇宙・理財公約",
+        "#451A03",
+        [
+            ("", "白紙黑字記錄媽媽對迎昕與力宇的公平承諾、先存後花三桶金公式、汐止家分攤標準與終身學習獎勵辦法。", "#1E293B"),
+            ("⚖️ 公平起跑", "每人35萬紅包＋86.8萬成年支持", "#D97706"),
+            ("🔒 帳戶守護", "媽媽代管複利，30歲／成家解鎖", "#7C3AED"),
+        ],
+        [
+            {"type": "uri", "label": "📜 閱讀完整家族理財公約", "uri": f"{BASE_URL}/family/charter", "color": "#B45309"},
+        ]
+    )
+
+
+def notify_mom(flex_or_text):
+    for uid in get_mom_user_ids():
+        try:
+            line_bot_api.push_message(uid, flex_or_text)
+        except Exception as e:
+            logger.error(f"[Family] notify_mom failed ({uid}): {e}")
+
+
+def notify_member(member_name, text):
+    for uid in get_member_user_ids(member_name):
+        try:
+            line_bot_api.push_message(uid, TextSendMessage(text=text))
+        except Exception as e:
+            logger.error(f"[Family] notify_member failed ({member_name}): {e}")
+
+
+# ==================== LINE Webhook 路由 ====================
+@family_bp.route("/health", methods=["GET"])
+def family_health():
+    return jsonify({"status": "ok", "brand": "迎力(營利)小宇宙", "time": tw_now_str()}), 200
+
+
+@family_bp.route("/avatar.jpg", methods=["GET"])
+def family_avatar():
+    av_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "avatar_family.jpg")
+    if os.path.exists(av_path):
+        return send_file(av_path, mimetype="image/jpeg")
+    abort(404)
+
+
+@family_bp.route("/callback", methods=["POST"])
+def family_callback():
+    signature = request.headers.get("X-Line-Signature", "")
+    body = request.get_data(as_text=True)
+    try:
+        handler.handle(body, signature)
+    except InvalidSignatureError:
+        abort(400)
+    except Exception as e:
+        logger.error(f"[Family] Webhook error: {e}")
+    return "OK"
+
+
+@handler.add(FollowEvent)
+def on_follow(event):
+    line_bot_api.reply_message(event.reply_token, build_welcome_binding_card())
+
+
+@handler.add(MessageEvent, message=ImageMessage)
+def on_image(event):
+    if _is_dup(event.reply_token):
+        return
+    uid = event.source.user_id
+    role = load_bindings().get(uid, "家人")
+    try:
+        content = line_bot_api.get_message_content(event.message.id)
+        img_bytes = b"".join(content.iter_content())
+        parsed = analyze_family_receipt(img_bytes)
+        if parsed:
+            ws = get_ws("小宇宙_養家月度帳本")
+            payer = "媽媽(迎昕採買)" if role == "迎昕" else ("媽媽 Sandy" if role == "Sandy" else role)
+            note = "全家公費食材・感謝迎昕採買" if role == "迎昕" else "拍照自動辨識記帳"
+            if ws:
+                ws.append_row([tw_today(), tw_month(), parsed["category"], parsed["item"], parsed["amount"], payer, note], value_input_option="USER_ENTERED")
+            msg = (
+                f"📸 收到收據照片！AI 已自動記進汐止養家帳本：\n"
+                f"• 品項：{parsed['item']}\n"
+                f"• 分類：{parsed['category']}\n"
+                f"• 金額：NT$ {parsed['amount']:,}\n"
+                f"• 登記：{payer}\n"
+                f"（若金額有誤差，可點下方「養家帳本」檢視或直接輸入「全聯 金額」補記喔！）"
+            )
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
+        else:
+            line_bot_api.reply_message(
+                event.reply_token,
+                TextSendMessage(
+                    text="📸 收到您的照片囉！\n如果是收據／全聯發票，請直接補打一行字（例如：「全聯 850」或「電費 1200」），我 1 秒就幫您記進汐止養家透明帳本！\n如果是證照照片，請點「學習獎勵」送出申請讓媽媽核發獎金 🏆"
+                )
+            )
+    except Exception as e:
+        logger.error(f"[Family] Image handler error: {e}")
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="📸 收到照片！如需記帳請直接打「全聯 金額」例如：全聯 850"))
+
+
+@handler.add(MessageEvent, message=TextMessage)
+def on_text(event):
+    if _is_dup(event.reply_token):
+        return
+    uid = event.source.user_id
+    txt = (event.message.text or "").strip()
+    bindings = load_bindings()
+    role = bindings.get(uid)
+
+    # 1. 身分綁定指令
+    if txt in ("我是姊姊 迎昕", "我是迎昕", "綁定迎昕"):
+        save_binding(uid, "迎昕", "姊姊 迎昕")
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text="✨ 歡迎迎昕加入「迎力(營利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能隨時查看你的 0050 金庫、先存後花計算器與畢業學習獎勵倒數囉 💛")
+        )
+        return
+
+    if txt in ("我是弟弟 力宇", "我是力宇", "綁定力宇"):
+        save_binding(uid, "力宇", "弟弟 力宇")
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text="🚀 歡迎力宇加入「迎力(營利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能查看你的 35 萬金庫、86.8 萬定期定額進度與先存後花計算器，加油 💪")
+        )
+        return
+
+    if txt == "媽媽綁定說明":
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text="👑 請媽媽 Sandy 直接輸入：「我是媽媽 0225」即可完成管理員權限綁定並解鎖秘密愛心存摺！")
+        )
+        return
+
+    if txt.startswith("我是媽媽") and MOM_PASSCODE in txt:
+        save_binding(uid, "Sandy", "媽媽 Sandy")
+        line_bot_api.reply_message(
+            event.reply_token,
+            make_card(
+                "媽媽 Sandy 管理員綁定成功",
+                "👑 歡迎媽媽 Sandy 登入總控台",
+                "#881337",
+                [
+                    ("", "管理員權限已開啟！您可以同時檢視迎昕＆力宇的即時金庫、一鍵更新 0050 股數與現金，並管理僅限您可見的「🎁 媽媽秘密愛心存摺」。", "#1E293B"),
+                ],
+                [
+                    {"type": "uri", "label": "🎁 開啟媽媽秘密愛心存摺＆更新股數", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#BE123C"},
+                    {"type": "uri", "label": "💰 檢視迎昕＆力宇金庫", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote('迎昕')}&key={ADMIN_KEY}", "color": "#D97706"},
+                ]
+            )
+        )
+        return
+
+    if txt in ("綁定", "切換身分", "重新綁定"):
+        line_bot_api.reply_message(event.reply_token, build_welcome_binding_card())
+        return
+
+    # 若尚未綁定且輸入的不是公開六格指令，先溫柔引導綁定
+    if not role and txt not in ("理財公約", "小宇宙公約", "公約"):
+        line_bot_api.reply_message(event.reply_token, build_welcome_binding_card())
+        return
+
+    # 2. 六格圖文選單主指令
+    if any(k in txt for k in ("我的成長金庫", "我的金庫", "複利成長", "金庫")):
+        line_bot_api.reply_message(event.reply_token, build_vault_card(role))
+        return
+
+    if any(k in txt for k in ("薪水分配", "先存後花", "先存再花", "計算器", "領薪")):
+        line_bot_api.reply_message(event.reply_token, build_calc_card(role))
+        return
+
+    if any(k in txt for k in ("學習獎勵", "進修基金", "證照")):
+        line_bot_api.reply_message(event.reply_token, build_learning_card(role))
+        return
+
+    if any(k in txt for k in ("家庭透明帳本", "養家帳本", "汐止帳本", "家計", "透明帳本")):
+        line_bot_api.reply_message(event.reply_token, build_home_ledger_card(role))
+        return
+
+    if any(k in txt for k in ("家用回報", "回報與拍帳單", "回報", "拍帳單", "拍發票")):
+        if txt == "怎麼拍帳單":
+            line_bot_api.reply_message(
+                event.reply_token,
+                TextSendMessage(
+                    text="📸【全聯／水電帳單 3 秒記帳法】\n\n方式一（最快！）：直接在聊天室打「品項 金額」\n例如：\n• 全聯 850\n• 買菜 620\n• 電費 1850\n• 水費 380\n• 日用品 450\n\n方式二：直接把發票或收據拍照傳進來，也可以點「🏡 家庭透明帳本」網頁登記喔！"
+                )
+            )
+        else:
+            line_bot_api.reply_message(event.reply_token, build_report_card(role))
+        return
+
+    if any(k in txt for k in ("家庭理財公約", "理財公約", "公約", "規則")):
+        line_bot_api.reply_message(event.reply_token, build_charter_card())
+        return
+
+    # 3. 媽媽限定指令：秘密存摺 / 確認家用
+    if any(k in txt for k in ("秘密存摺", "隱藏帳本", "媽媽後台")):
+        if role != "Sandy":
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✨ 請點選下方六格圖文選單使用迎力(營利)小宇宙功能喔！"))
+            return
+        line_bot_api.reply_message(
+            event.reply_token,
+            make_card(
+                "媽媽秘密愛心存摺",
+                "🎁 媽媽秘密愛心存摺＆總控台",
+                "#881337",
+                [("", "僅限媽媽 Sandy 本人可見，包含孝親家用秘密回存統計與手機一鍵更新 0050 股數功能。", "#1E293B")],
+                [{"type": "uri", "label": "🔐 立即開啟秘密存摺總控台", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#BE123C"}]
+            )
+        )
+        return
+
+    if txt.startswith("確認家用|") and role == "Sandy":
+        parts = txt.split("|")
+        if len(parts) >= 3:
+            rec_id, mode = parts[1].strip(), parts[2].strip()
+            ok, detail = _confirm_checkin_record(rec_id, mode)
+            if ok:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=detail))
+            else:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ 確認失敗：{detail}"))
+            return
+
+    # 4. 孩子一鍵回報本月家用已轉帳
+    if txt == "我已轉帳本月家用":
+        cfg = load_config()
+        member = role if role in ("迎昕", "力宇") else "力宇"
+        amt = cfg["liyu_home"] if member == "力宇" else (cfg["yingxin_home"] or cfg["full_big"])
+        m = tw_month()
+        rec_id = f"CHK-{m.replace('-','')}-{member}-{tw_now().strftime('%H%M%S')}"
+        ws = get_ws("小宇宙_家用打卡與隱藏存摺")
+        if ws:
+            ws.append_row([rec_id, m, member, amt, "待媽媽確認", "", 0, "", ""], value_input_option="USER_ENTERED")
+        # 計算歷史已確認月數
+        done_cnt = sum(1 for c in load_checkins(False) if c["member"] == member and c["status"] == "已確認")
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(
+                text=f"🙌 太棒了 {member}！已收到你 {m} 本月家用 NT$ {amt:,} 的轉帳回報！\n已通知媽媽 Sandy 確認，確認後就會點亮你本月「對家負責」紀錄（目前累積 {done_cnt} 個月 🔥），辛苦了！"
+            )
+        )
+        # 推播通知媽媽 Sandy 一鍵確認（含秘密愛心回存按鈕！）
+        notify_mom(make_card(
+            f"{member}回報已轉帳本月家用",
+            f"💸 {member}已轉帳 {m} 家用",
+            "#881337",
+            [
+                ("成員", member, "#0F172A"),
+                ("月份", m, "#334155"),
+                ("公開家用金額", f"NT$ {amt:,}", "#D97706"),
+                ("---", "", ""),
+                ("", "請確認帳戶收到款項後，點選下方按鈕決定要秘密存入「媽媽愛心存摺」或純記補貼家用：", "#475569"),
+            ],
+            [
+                {"type": "message", "label": f"🎁 確認收到＋100%密存愛心存摺", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
+                {"type": "message", "label": "✅ 確認收到（僅記補貼家用）", "text": f"確認家用|{rec_id}|public", "style": "secondary", "color": "#E2E8F0"},
+            ]
+        ))
+        return
+
+    # 5. 一行字快速記帳（例如：全聯 850、水電 1200、買菜 630）
+    m_exp = re.match(r"^(全聯|買菜|食材|水果|超市|家樂福|好市多|水費|電費|水電|瓦斯|網路|管理費|房貸|日用品|修繕|聚餐|家用)[\s:：]*([^\d]*)\s*(\d+)$", txt)
+    if m_exp:
+        kw, extra, amt_str = m_exp.group(1), m_exp.group(2).strip(), m_exp.group(3)
+        amt = parse_int(amt_str, 0)
+        if amt > 0:
+            cat_map = {
+                "全聯": "全聯家庭食材", "買菜": "全聯家庭食材", "食材": "全聯家庭食材",
+                "水果": "全聯家庭食材", "超市": "全聯家庭食材", "家樂福": "全聯家庭食材", "好市多": "全聯家庭食材",
+                "水費": "水電瓦斯網路", "電費": "水電瓦斯網路", "水電": "水電瓦斯網路", "瓦斯": "水電瓦斯網路", "網路": "水電瓦斯網路",
+                "管理費": "社區管理費", "房貸": "房屋貸款", "日用品": "日用品採買", "修繕": "家電修繕", "聚餐": "家庭聚餐", "家用": "日用品採買"
+            }
+            cat = cat_map.get(kw, "全聯家庭食材")
+            item_name = f"{kw}{extra}" if extra else kw
+            payer = "媽媽(迎昕採買)" if role == "迎昕" else ("媽媽 Sandy" if role == "Sandy" else (role or "媽媽 Sandy"))
+            note = "全家公費食材・感謝迎昕採買" if role == "迎昕" else "LINE 一行快速記帳"
+            ws = get_ws("小宇宙_養家月度帳本")
+            if ws:
+                ws.append_row([tw_today(), tw_month(), cat, item_name, amt, payer, note], value_input_option="USER_ENTERED")
+            line_bot_api.reply_message(
+                event.reply_token,
+                TextSendMessage(text=f"✅ 已記進汐止養家透明帳本！\n• 品項：{item_name}（{cat}）\n• 金額：NT$ {amt:,}\n• 登記：{payer}\n辛苦採買／記帳了 💛")
+            )
+            return
+
+    # 預設友善指引
+    line_bot_api.reply_message(
+        event.reply_token,
+        TextSendMessage(
+            text="✨ 歡迎來到「迎力(營利)小宇宙」！\n請點選下方六格圖文選單，或直接輸入：\n•「我的金庫」看 0050 即時市值與複利\n•「先存後花」開三桶金計算器\n•「全聯 850」1 秒記進養家公費帳本\n•「切換身分」重新選擇成員"
+        )
+    )
+
+
+def _confirm_checkin_record(rec_id, mode="secret"):
+    ws = get_ws("小宇宙_家用打卡與隱藏存摺")
+    if not ws:
+        return False, "找不到打卡試算表"
+    rows = ws.get_all_values()
+    for idx, r in enumerate(rows[1:], start=2):
+        if r and r[0].strip() == rec_id:
+            month = r[1].strip()
+            member = r[2].strip()
+            pub_amt = parse_int(r[3], 0)
+            now_s = tw_now_str()
+            if mode == "secret":
+                secret_amt = pub_amt
+                dest = "媽媽秘密愛心存摺（孝親回存）"
+                note = "公開記家用，其實媽媽100%幫孩子偷偷存下來"
+            else:
+                secret_amt = 0
+                dest = "實際補貼汐止家用"
+                note = "實際補貼汐止家庭開支"
+            ws.update(
+                values=[["已確認", now_s, secret_amt, dest, note]],
+                range_name=f"E{idx}:I{idx}"
+            )
+            # 通知孩子（絕不提及隱藏存摺！）
+            notify_member(
+                member,
+                f"✅ 媽媽 Sandy 已確認收到你 {month} 的汐止家用 NT$ {pub_amt:,}！\n謝謝你一起承擔這個家的重量，你真的很棒 💛"
+            )
+            if mode == "secret":
+                return True, f"🎁 已確認 {member} 的 {month} 家用 NT$ {pub_amt:,}！\n• 公開帳本：已顯示「已確認」並通知 {member}\n• 媽媽秘密愛心存摺：已悄悄幫 {member} 記下 +NT$ {secret_amt:,} ✨"
+            return True, f"✅ 已確認 {member} 的 {month} 家用 NT$ {pub_amt:,}（記作實際補貼家用）並通知 {member}。"
+    return False, "找不到該筆打卡紀錄"
+
+
+# ==================== Web 儀表板路由 ====================
+@family_bp.route("/vault", methods=["GET"])
+def page_vault():
+    cfg = load_config()
+    key = request.args.get("key", "")
+    is_mom = (key == ADMIN_KEY)
+    member = request.args.get("role", "迎昕")
+    if member not in ("迎昕", "力宇"):
+        member = "迎昕"
+    holdings = load_holdings(member)
+    summary = summarize_holdings(holdings)
+    return render_template_string(
+        VAULT_HTML,
+        brand=cfg["brand"],
+        cfg=cfg,
+        member=member,
+        holdings=holdings,
+        summary=summary,
+        is_mom=is_mom,
+        admin_key=ADMIN_KEY if is_mom else "",
+    )
+
+
+@family_bp.route("/calculator", methods=["GET"])
+def page_calculator():
+    cfg = load_config()
+    role = request.args.get("role", "力宇")
+    return render_template_string(
+        CALCULATOR_HTML,
+        brand=cfg["brand"],
+        role=role,
+        cagr=cfg["cagr"],
+    )
+
+
+@family_bp.route("/learning", methods=["GET"])
+def page_learning():
+    cfg = load_config()
+    role = request.args.get("role", "迎昕")
+    records = load_learning()
+    return render_template_string(
+        LEARNING_HTML,
+        brand=cfg["brand"],
+        cfg=cfg,
+        role=role,
+        records=records,
+    )
+
+
+@family_bp.route("/home_ledger", methods=["GET"])
+def page_home_ledger():
+    cfg = load_config()
+    role = request.args.get("role", "迎昕")
+    req_m = request.args.get("month", tw_month())
+    items, months = load_home_expenses(req_m)
+    if req_m not in months:
+        months.insert(0, req_m)
+    total_cost = sum(i["amount"] for i in items)
+    # 嚴格僅讀公開欄位，絕不載入隱藏存摺
+    checkins = [c for c in load_checkins(include_secret=False) if c["month"] == req_m and c["status"] == "已確認"]
+    liyu_paid = sum(c["public_amt"] for c in checkins if c["member"] == "力宇")
+    yingxin_paid = sum(c["public_amt"] for c in checkins if c["member"] == "迎昕")
+    mom_share = max(0, total_cost - liyu_paid - yingxin_paid)
+    mom_pct = round((mom_share / total_cost) * 100, 1) if total_cost > 0 else 100.0
+    return render_template_string(
+        HOME_LEDGER_HTML,
+        brand=cfg["brand"],
+        role=role,
+        month=req_m,
+        months=months,
+        items=items,
+        total_cost=total_cost,
+        mom_share=mom_share,
+        mom_pct=mom_pct,
+        liyu_paid=liyu_paid,
+        liyu_status="✅ 已打卡盡責" if liyu_paid > 0 else f"假日型 ${cfg['liyu_home']:,}",
+        yingxin_paid=yingxin_paid,
+        yingxin_status="✅ 已打卡盡責" if yingxin_paid > 0 else "學生期免分攤✨",
+    )
+
+
+@family_bp.route("/charter", methods=["GET"])
+def page_charter():
+    cfg = load_config()
+    return render_template_string(CHARTER_HTML, brand=cfg["brand"], cfg=cfg)
+
+
+# ==================== 媽媽專屬秘密愛心存摺與總控台（STRICT AUTH）====================
+@family_bp.route("/mom_secret", methods=["GET"])
+def page_mom_secret():
+    if request.args.get("key", "") != ADMIN_KEY:
+        abort(403)
+    cfg = load_config()
+    checkins = list(reversed(load_checkins(include_secret=True)))
+    secret_yx = sum(c["secret_amt"] for c in checkins if c["member"] == "迎昕")
+    secret_ly = sum(c["secret_amt"] for c in checkins if c["member"] == "力宇")
+    holdings = load_holdings()
+    pending_learning = [r for r in load_learning() if r["status"] == "待審核"]
+    return render_template_string(
+        MOM_SECRET_HTML,
+        brand=cfg["brand"],
+        cfg=cfg,
+        admin_key=ADMIN_KEY,
+        checkins=checkins,
+        secret_yx=secret_yx,
+        secret_ly=secret_ly,
+        secret_total=secret_yx + secret_ly,
+        holdings=holdings,
+        pending_learning=pending_learning,
+    )
+
+
+# ==================== JSON APIs ====================
+@family_bp.route("/api/learning_apply", methods=["POST"])
+def api_learning_apply():
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "迎昕")).strip()
+    category = str(d.get("category", "證照進修")).strip()
+    title = str(d.get("title", "")).strip()
+    amt = parse_int(d.get("amount", 0), 0)
+    if not title:
+        return jsonify({"ok": False, "error": "請填寫項目名稱"}), 400
+    ws = get_ws("小宇宙_學習獎勵紀錄")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    req_id = f"LRN-{tw_now().strftime('%m%d%H%M%S')}"
+    ws.append_row([req_id, tw_today(), member, category, title, amt, "待審核", 0, "孩子線上申請"], value_input_option="USER_ENTERED")
+    notify_mom(make_card(
+        f"{member}申請學習獎勵",
+        f"🏆 {member}提出學習獎勵申請",
+        "#7C2D12",
+        [
+            ("申請人", member, "#0F172A"),
+            ("類別", category, "#334155"),
+            ("項目", title, "#D97706"),
+            ("參考金額", f"NT$ {amt:,}", "#059669"),
+        ],
+        [
+            {"type": "uri", "label": "✅ 前往媽媽總控台審核發放", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#059669"}
+        ]
+    ))
+    return jsonify({"ok": True, "id": req_id})
+
+
+@family_bp.route("/api/add_expense", methods=["POST"])
+def api_add_expense():
+    d = request.get_json(silent=True) or {}
+    category = str(d.get("category", "全聯家庭食材")).strip()
+    item = str(d.get("item", category)).strip()
+    amount = parse_int(d.get("amount", 0), 0)
+    payer = str(d.get("payer", "媽媽 Sandy")).strip()
+    month = str(d.get("month", tw_month())).strip() or tw_month()
+    if amount <= 0:
+        return jsonify({"ok": False, "error": "金額須大於 0"}), 400
+    ws = get_ws("小宇宙_養家月度帳本")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    note = "全家公費食材・感謝迎昕採買" if "迎昕" in payer else "手機網頁登記"
+    ws.append_row([tw_today(), month, category, item, amount, payer, note], value_input_option="USER_ENTERED")
+    return jsonify({"ok": True})
+
+
+@family_bp.route("/api/mom_confirm_checkin", methods=["POST"])
+def api_mom_confirm_checkin():
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    ok, msg = _confirm_checkin_record(str(d.get("id", "")), str(d.get("mode", "secret")))
+    return jsonify({"ok": ok, "message": msg})
+
+
+@family_bp.route("/api/mom_add_secret", methods=["POST"])
+def api_mom_add_secret():
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "力宇")).strip()
+    amt = parse_int(d.get("amount", 0), 0)
+    note = str(d.get("note", "媽媽秘密幫你回存")).strip()
+    if amt <= 0:
+        return jsonify({"ok": False, "error": "金額無效"}), 400
+    ws = get_ws("小宇宙_家用打卡與隱藏存摺")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    m = tw_month()
+    rec_id = f"CHK-{m.replace('-','')}-{member}-{tw_now().strftime('%H%M%S')}"
+    ws.append_row([rec_id, m, member, amt, "已確認", tw_now_str(), amt, "媽媽秘密愛心存摺（孝親回存）", note], value_input_option="USER_ENTERED")
+    return jsonify({"ok": True, "id": rec_id})
+
+
+@family_bp.route("/api/mom_update_holding", methods=["POST"])
+def api_mom_update_holding():
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    row = parse_int(d.get("row", 0), 0)
+    shares = parse_num(d.get("shares", 0), 0)
+    cost = parse_int(d.get("cost", 0), 0)
+    div = parse_int(d.get("div", 0), 0)
+    if row < 2:
+        return jsonify({"ok": False, "error": "列號錯誤"}), 400
+    ws = get_ws("小宇宙_子女金庫與持股")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    ws.update(values=[[shares, cost]], range_name=f"E{row}:F{row}", value_input_option="USER_ENTERED")
+    ws.update(values=[[div, f"媽媽已於 {tw_today()} 更新實際數值"]], range_name=f"I{row}:J{row}", value_input_option="USER_ENTERED")
+    return jsonify({"ok": True})
+
+
+@family_bp.route("/api/mom_update_dca", methods=["POST"])
+def api_mom_update_dca():
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    delta = parse_int(d.get("delta", 1), 1)
+    ws = get_ws("小宇宙_成員與設定")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    rows = ws.get_all_values()
+    for idx, r in enumerate(rows[1:], start=2):
+        if r and r[0].strip() == "力宇起跑已完成期數":
+            new_done = max(0, min(48, parse_int(r[1], 1) + delta))
+            ws.update(values=[[new_done]], range_name=f"B{idx}", value_input_option="USER_ENTERED")
+            return jsonify({"ok": True, "done": new_done})
+    return jsonify({"ok": False, "error": "找不到設定列"}), 404
+
+
+@family_bp.route("/api/mom_approve_learning", methods=["POST"])
+def api_mom_approve_learning():
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    req_id = str(d.get("id", "")).strip()
+    amt = parse_int(d.get("amount", 0), 0)
+    ws = get_ws("小宇宙_學習獎勵紀錄")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    rows = ws.get_all_values()
+    for idx, r in enumerate(rows[1:], start=2):
+        if r and r[0].strip() == req_id:
+            member = r[2].strip()
+            title = r[4].strip()
+            ws.update(values=[["已核發", amt, f"媽媽 Sandy 於 {tw_today()} 核准發放 🎉"]], range_name=f"G{idx}:I{idx}", value_input_option="USER_ENTERED")
+            notify_member(
+                member,
+                f"🎉 恭喜 {member}！媽媽 Sandy 已核准你的學習獎勵「{title}」，核發獎金 NT$ {amt:,}！持續學習最棒了 🏆"
+            )
+            return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "找不到申請紀錄"}), 404
