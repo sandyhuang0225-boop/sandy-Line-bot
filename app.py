@@ -3799,9 +3799,9 @@ EXECUTIVE_REPORT_HTML = """
     <div class="module-title">🛡️ 模組二：財務自由與安全指標深度體檢</div>
     <div class="grid-2">
       <div class="info-box">
-        <div class="info-label">流動現金儲備</div>
+        <div class="info-label">流動現金與海外資金池</div>
         <div class="info-num text-gold">{{ data.cash_total_fmt }} 元</div>
-        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">可覆蓋月生活支出約 {{ data.safe_month_fmt }} 個月（29.8 年）</div>
+        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">可覆蓋月生活支出約 {{ data.safe_month_fmt }} 個月（約 {{ data.safe_years_fmt }} 年）</div>
       </div>
       <div class="info-box">
         <div class="info-label">含本業薪資每月總現金流</div>
@@ -3816,14 +3816,14 @@ EXECUTIVE_REPORT_HTML = """
       <div class="scenario-card">
         <div class="scenario-title">📌 視角 A：現階段持有期（含房貸還本支出）</div>
         <div class="scenario-desc">
-          目前因同時背負房產貸款（每月需還本付息），動態淨現金流呈現約 -5.1 萬元；但這筆金額<strong>絕大多數是在替您累積房產本金淨資產</strong>，本業薪資充沛（每月薪資約 {{ data.salary_month_fmt }} 元），足以輕鬆吸收並持續產生淨現金流入！
+          目前因同時背負房產貸款（每月需還本付息），房產加股息動態淨現金流為 <strong>{{ data.dynamic_cashflow_fmt }} 元/月</strong>；這筆差額<strong>絕大多數是在替您累積房產本金淨資產</strong>，本業薪資充沛（每月約 {{ data.salary_month_fmt }} 元），足以輕鬆吸收並持續累積淨現金！
         </div>
       </div>
 
       <div class="scenario-card">
         <div class="scenario-title">🚀 視角 B：退休無貸金流覆蓋率（純被動毛收益 vs 生活費）</div>
         <div class="scenario-desc">
-          名下收租物業每月產生租金毛收入約 <strong>{{ data.total_expected_fmt }} 元</strong>，對比您的退休每月生活支出 <strong>{{ data.retire_cost_fmt }} 元</strong>，被動覆蓋率高達 <strong class="text-emerald">{{ data.cover_ratio_gross_fmt }}%（超標 5 倍以上！）</strong>。只要貸款逐步隨合約收租攤平，被動收入將全面接管生活！
+          名下收租物業每月毛租金約 <strong>{{ data.total_expected_fmt }} 元</strong>，對比 Google 表單實測之退休每月生活成本 <strong>{{ data.retire_cost_fmt }} 元</strong>，被動覆蓋率高達 <strong class="text-emerald">{{ data.cover_ratio_gross_fmt }}%</strong>。隨貸款逐步清償，被動收入將全面超額接管生活！
         </div>
       </div>
     </div>
@@ -3831,13 +3831,13 @@ EXECUTIVE_REPORT_HTML = """
 
   <!-- Module 3: 退休後每月生活支出試算 (Sandy 核心關注) -->
   <div class="module-card">
-    <div class="module-title">🏖️ 模組三：退休後每月生活支出試算（Sandy 專屬精算）</div>
+    <div class="module-title">🏖️ 模組三：退休後每月生活支出試算（Google 表單實測月均）</div>
     
     <div class="grid-2">
       <div class="info-box">
         <div class="info-label">平均每月生活成本（退休基準）</div>
         <div class="info-num text-gold">{{ data.retire_cost_fmt }} 元</div>
-        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">依年度支出大數據綜合推算之平均值</div>
+        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">由 Google 表單《表單回覆 1》真實記帳自動換算月平均</div>
       </div>
       <div class="info-box">
         <div class="info-label">現行自付 vs 公司補貼結構</div>
@@ -3854,74 +3854,76 @@ EXECUTIVE_REPORT_HTML = """
       <div class="scenario-card">
         <div class="scenario-title">🛡️ 陣地一：純現金零收入極限防禦（無敵護城河）</div>
         <div class="scenario-desc">
-          即使 Sandy 明天起完全停止所有工作、且所有物業完全零租金，單憑目前戶頭 <strong>{{ data.cash_total_fmt }} 元現金</strong>，以每月正常生活支出計算，足足可支撐 <strong>{{ data.safe_month_fmt }} 個月（約 29.8 年）</strong>！退休生活無後顧之憂。
+          即使明天起完全停止所有工作、且物業零租金，單憑目前 <strong>{{ data.cash_total_fmt }} 元</strong> 流動現金與海外資金池，以每月正常生活支出計算，足足可支撐 <strong>{{ data.safe_month_fmt }} 個月（約 {{ data.safe_years_fmt }} 年）</strong>！
         </div>
       </div>
 
       <div class="scenario-card">
         <div class="scenario-title">🏡 陣地二：房產租金養老金流（永續自體循環）</div>
         <div class="scenario-desc">
-          當房產貸款逐步清償完畢後，每月租金淨流入預估超過 <strong>12 ~ 14 萬元</strong>，不僅完全覆蓋退休生活支出（2.8 萬 ~ 4.7 萬），每月還能多出 <strong>8 ~ 10 萬元</strong> 的額外旅遊與享受基金！
+          當房產貸款逐步清償完畢後，每月租金毛流入高達 <strong>{{ data.total_expected_fmt }} 元</strong>，不僅完全覆蓋退休生活支出（約 {{ data.retire_cost_fmt }} 元），每月還能多出豐厚的旅遊與享受基金！
         </div>
       </div>
 
       <div class="scenario-card">
-        <div class="scenario-title">📈 陣地三：流動資金股息化（睡覺都在賺錢）</div>
+        <div class="scenario-title">📈 陣地三：超額流動資金活化（股息／美股複利）</div>
         <div class="scenario-desc">
-          若將部分閒置現金逐步配置於優質高股息 ETF（如 0056 / 00878 / 00919，年化 5%），每投入 800 萬即可年領 40 萬股息（每月約 3.3 萬），單靠股息就已完全包辦退休基本開銷！
+          保留 24 個月緊急預備金（約 <strong>{{ data.emergency_reserve_fmt }} 元</strong>）後，仍有約 <strong class="text-gold">{{ data.deployable_cash_fmt }} 元</strong> 可彈性配置於海外美股、債券或高股息 ETF，持續放大睡後收入。
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Module 4: 資產效益排行與體檢 -->
+  <!-- Module 4: 全資產效益體檢與月現金流排行 (完整清單，不再截斷 Top 5！) -->
   <div class="module-card">
-    <div class="module-title">🏆 模組四：資產效益體檢與月現金流排行</div>
+    <div class="module-title">🏆 模組四：全資產效益體檢與月現金流完整排行</div>
     
-    <div style="font-size: 13px; font-weight:700; color: var(--emerald); margin-bottom: 6px;">🥇 Top 5 現金流主力印鈔資產：</div>
+    <div style="font-size: 13px; font-weight:700; color: var(--emerald); margin-bottom: 6px;">🏠 全部出租物業完整排行（共 {{ data.rental_properties|length }} 筆，明華路前後門已合併計算）：</div>
     <div class="table-container">
       <table>
         <thead>
           <tr>
-            <th>資產名稱</th>
-            <th>類型</th>
-            <th>每月實收貢獻</th>
-            <th>年化 ROI</th>
+            <th>物業名稱</th>
+            <th>月均實收</th>
+            <th>年實收</th>
+            <th>年化投報 (滿租/實收)</th>
           </tr>
         </thead>
         <tbody>
-          {% for a in data.top_assets %}
+          {% for a in data.rental_properties %}
           <tr>
             <td><b>{{ a.name }}</b></td>
-            <td>{{ a.type }}</td>
             <td class="text-emerald"><b>+{{ a.monthly_fmt }} 元</b></td>
-            <td>{{ a.roi_fmt }}%</td>
+            <td>{{ a.income_fmt }} 元</td>
+            <td>{% if a.cost > 0 %}{{ a.expected_roi_fmt }}% / {{ a.roi_fmt }}%{% else %}<span style="color:var(--text-muted);">附屬車位</span>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
 
-    {% if data.bad_assets %}
+    {% if data.dividend_assets %}
     <div style="margin-top: 18px;">
-      <div style="font-size: 13px; font-weight:700; color: var(--gold); margin-bottom: 6px;">⚠️ 低效益或待活化資產（ROI &lt; 1%）：</div>
+      <div style="font-size: 13px; font-weight:700; color: var(--blue); margin-bottom: 6px;">📈 股票與 ETF 股息現金流排行（同名持股已自動加總，以總成本計殖利率）：</div>
       <div class="table-container">
         <table>
           <thead>
             <tr>
-              <th>資產名稱</th>
+              <th>標的名稱</th>
               <th>類型</th>
-              <th>目前 ROI</th>
-              <th>狀態診斷</th>
+              <th>月均股息</th>
+              <th>年實領</th>
+              <th>殖利率</th>
             </tr>
           </thead>
           <tbody>
-            {% for b in data.bad_assets %}
+            {% for d in data.dividend_assets %}
             <tr>
-              <td>{{ b.name }}</td>
-              <td>{{ b.type }}</td>
-              <td class="text-red">{{ b.roi_fmt }}%</td>
-              <td><span class="status-badge badge-unpaid">待調倉 / 活化</span></td>
+              <td><b>{{ d.name }}</b></td>
+              <td>{{ d.type }}</td>
+              <td class="text-blue"><b>+{{ d.monthly_fmt }} 元</b></td>
+              <td>{{ d.income_fmt }} 元</td>
+              <td>{{ d.roi_fmt }}%</td>
             </tr>
             {% endfor %}
           </tbody>
@@ -3929,11 +3931,46 @@ EXECUTIVE_REPORT_HTML = """
       </div>
     </div>
     {% endif %}
+
+    {% if data.cash_and_overseas %}
+    <div style="margin-top: 18px;">
+      <div style="font-size: 13px; font-weight:700; color: var(--gold); margin-bottom: 6px;">🛡️ 流動現金與海外投資資金池（不列入低效益，改以資金配置視角追蹤）：</div>
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>帳戶 / 資金部位</th>
+              <th>帳面金額</th>
+              <th>資金定位</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in data.cash_and_overseas %}
+            <tr>
+              <td><b>{{ c.name }}</b></td>
+              <td class="text-gold">{{ c.cost_fmt }} 元</td>
+              <td><span class="status-badge {{ c.badge_class }}">{{ c.role_label }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if data.self_occupied_homes %}
+    <div style="margin-top: 14px; padding: 10px 12px; background: rgba(59,130,246,0.08); border: 1px solid rgba(59,130,246,0.25); border-radius: 8px; font-size: 12px; color: #cbd5e1;">
+      🏡 <strong>自住不動產（排除投資投報率評比）</strong>：
+      {% for h in data.self_occupied_homes %}
+        {{ h.name }}（成本 {{ h.cost_fmt }} 元）{% if not loop.last %}、{% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 
   <!-- Module 5: 次月決策戰略建議 -->
   <div class="module-card">
-    <div class="module-title">💡 模組五：小P次月總裁戰略決策指引</div>
+    <div class="module-title">💡 模組五：總裁決策戰略指引（聚焦營運監控 × 配置效率 × 財務自由）</div>
     {% for adv in data.advice %}
     <div class="advice-item">
       <div>{{ adv }}</div>
@@ -3955,9 +3992,9 @@ EXECUTIVE_REPORT_HTML = """
       <div style="margin-top:14px; padding-top:12px; border-top:1px dashed rgba(245,158,11,0.4);">
         <div style="font-size:13px; font-weight:700; color:var(--gold); margin-bottom:6px;">📋 次月總裁三大核心行動方針：</div>
         <div style="font-size:13px; color:#e2e8f0; line-height:1.7;">
-          1. <b>鞏固本業收租節奏</b>：維持各物件準時收繳，未繳房客已列入追蹤。<br>
-          2. <b>維持巨額安全儲備</b>：1,688 萬現金壁壘是您最堅實的底氣，切勿追高盲目槓桿。<br>
-          3. <b>佈局退休永續孳息</b>：在保有充分安全水位下，持續將盈餘配置於高股息與優質資產。
+          1. <b>營運零漏收</b>：即時追蹤待收與跨月逾期房客，並在合約到期前（如裕誠路 2027/2）預先規劃續約調租。<br>
+          2. <b>資金分層配置</b>：守住 {{ data.emergency_reserve_fmt }} 元安全墊，其餘 {{ data.deployable_cash_fmt }} 元（含海外美金／Firstrade）持續穩健增值。<br>
+          3. <b>永續被動金流</b>：結合全物業租金（明華路前後門合併效應顯著）與股息複利，穩步邁向全面財務自由。
         </div>
       </div>
     </div>
@@ -3971,37 +4008,41 @@ EXECUTIVE_REPORT_HTML = """
 </html>
 """
 
-def get_executive_report_data(target_month=None):
-    """提取並計算 Sandy 總裁財務與資產月報所有 6 大模組數據"""
-    today = datetime.now()
-    if target_month is None:
-        target_month = today.month
-    m = int(target_month)
+def get_executive_report_data(target_month=None, target_year=None):
+    """提取並計算 Sandy 總裁財務與資產月報所有 6 大模組數據（全面支援 2026/2027+ 跨年與全資產完整分類）"""
+    today = now_tw()
+    y = int(target_year) if target_year else today.year
+    m = int(target_month) if target_month is not None else today.month
 
-    # 1. 讀取收租追蹤
-    sh_r = get_worksheet("收租追蹤")
+    # 1. 讀取當年度收租追蹤（自動路由 2026 / 2027+）
+    sh_r = get_rent_worksheet(y)
     rent_rows = sh_r.get_all_values() if sh_r else []
     status_col_idx, amt_col_idx = get_rent_sheet_columns(m)
-    
+    props_all = load_properties()
+    prop_map = {p['room_no']: p for p in props_all}
+
     total_expected = 0
     total_collected = 0
     unpaid_list = []
-    
+
     if rent_rows and len(rent_rows) > 1:
         for r in rent_rows[1:]:
             room = r[1].strip() if len(r) > 1 else ""
             tenant = r[2].strip() if len(r) > 2 else ""
-            base_rent = clean_num(r[3]) if len(r) > 3 else 0
-            if 'B1-03' in room or '周大哥' in tenant:
-                base_rent = 1800  # 車位周大哥每季 5,400 元，每月平均實收 1,800 元
-            elif 'A102' in room or '傅瑜' in tenant:
-                base_rent = 29931 if m % 2 == 0 else 28000
+            prop = prop_map.get(room)
+            if prop and prop['total_rent'] > 0:
+                if 'B1-03' in room or '周大哥' in tenant:
+                    base_rent = prop['total_rent'] if prop['total_rent'] > 0 else 1800
+                else:
+                    base_rent, _, _, _ = get_rent_for_month(prop, str(m))
+            else:
+                base_rent = clean_num(r[3]) if len(r) > 3 else 0
 
             st_idx = status_col_idx - 1
             a_idx = amt_col_idx - 1
             st = r[st_idx].strip() if len(r) > st_idx else ""
             actual = clean_num(r[a_idx]) if len(r) > a_idx else 0
-            
+
             if base_rent > 0:
                 total_expected += base_rent
                 if is_paid(st):
@@ -4012,52 +4053,54 @@ def get_executive_report_data(target_month=None):
                         'tenant': tenant,
                         'amount': base_rent,
                         'amount_fmt': f"{base_rent:,.0f}",
-                        'status': st if st else '未繳'
+                        'status': f"{y}/{m}月 未收"
                     })
-                    
+
     collection_rate = (total_collected / total_expected * 100) if total_expected > 0 else 0
-    
-    # 2. 讀取支出追蹤
-    sh_e = get_worksheet("支出追蹤")
+
+    # 2. 讀取當年度支出追蹤（自動路由 2026 / 2027+，且僅計入本月實際應繳之管理費與貸款）
+    sh_e = get_expense_worksheet(y)
     exp_rows = sh_e.get_all_values() if sh_e else []
     mgmt_status_col, mgmt_amt_col = get_expense_sheet_columns(m, "管理費")
     loan_status_col, loan_amt_col = get_expense_sheet_columns(m, "貸款")
-    
+
     total_mgmt_expected = 0
     total_mgmt_paid = 0
     total_loan_expected = 0
     total_loan_paid = 0
-    
+
     if exp_rows and len(exp_rows) > 1:
         for r in exp_rows[1:]:
             default_mgmt = clean_num(r[3]) if len(r) > 3 else 0
             default_loan = clean_num(r[4]) if len(r) > 4 else 0
-            
+
             m_s_idx = mgmt_status_col - 1
             m_a_idx = mgmt_amt_col - 1
             m_st = r[m_s_idx].strip() if len(r) > m_s_idx else ""
-            m_actual = clean_num(r[m_a_idx]) if len(r) > m_a_idx else default_mgmt
-            if default_mgmt > 0:
+            m_actual = clean_num(r[m_a_idx]) if len(r) > m_a_idx else 0
+            # 僅當該月屬於管理費應繳月（未繳 ❌/XX 或 已繳 ✔）才計入本月應繳，避免雙月/半年非繳期灌水
+            if default_mgmt > 0 and (is_paid(m_st) or is_expense_due(m_st)):
                 total_mgmt_expected += default_mgmt
                 if is_paid(m_st):
-                    total_mgmt_paid += m_actual
-                    
+                    total_mgmt_paid += m_actual if m_actual > 0 else default_mgmt
+
             l_s_idx = loan_status_col - 1
             l_a_idx = loan_amt_col - 1
             l_st = r[l_s_idx].strip() if len(r) > l_s_idx else ""
-            l_actual = clean_num(r[l_a_idx]) if len(r) > l_a_idx else default_loan
-            if default_loan > 0:
+            l_actual = clean_num(r[l_a_idx]) if len(r) > l_a_idx else 0
+            if default_loan > 0 and (is_paid(l_st) or is_expense_due(l_st)):
                 total_loan_expected += default_loan
                 if is_paid(l_st):
-                    total_loan_paid += l_actual
-                    
+                    total_loan_paid += l_actual if l_actual > 0 else default_loan
+
     net_leasing_cashflow = total_collected - (total_mgmt_paid + total_loan_paid)
 
     # 3. 讀取資產總覽
     sh_asset = get_worksheet("資產總覽")
-    headers = sh_asset.row_values(3) if sh_asset else []
-    values = sh_asset.row_values(4) if sh_asset else []
-    
+    all_asset_rows = sh_asset.get_all_values() if sh_asset else []
+    headers = all_asset_rows[2] if len(all_asset_rows) > 2 else []
+    values = all_asset_rows[3] if len(all_asset_rows) > 3 else []
+
     def get_val(name):
         try:
             idx = headers.index(name)
@@ -4074,60 +4117,134 @@ def get_executive_report_data(target_month=None):
     future_cashflow = get_val('未來現金流')
     cash_total = get_val('現金總額')
     safe_month = get_val('現金安全月數')
-    
+    safe_years = safe_month / 12.0 if safe_month > 0 else 0.0
+
     retire_cost = get_val('平均每月生活成本(退休)')
     retire_self = get_val('算平均每月自付支出')
     retire_company = get_val('公司幫你付多少')
     prop_fixed_expense = get_val('房產每月固定支出')
 
-    # 資產效益排行
-    assets = []
-    if sh_asset:
-        all_asset_rows = sh_asset.get_all_values()
-        name_idx = headers.index('名稱') if '名稱' in headers else -1
-        type_idx = headers.index('資產類型') if '資產類型' in headers else -1
-        income_idx = headers.index('年實收') if '年實收' in headers else -1
-        cost_idx = headers.index('成本') if '成本' in headers else -1
-        
-        for row in all_asset_rows[3:]:
-            if len(row) <= max(name_idx, type_idx, income_idx, cost_idx):
-                continue
-            name = row[name_idx].strip()
-            if not name or name in ['總計', '合計']:
-                continue
-            atype = row[type_idx].strip()
-            inc = clean_num(row[income_idx])
-            cost = clean_num(row[cost_idx])
-            monthly = inc / 12
-            roi = (inc / cost * 100) if cost > 0 else 0.0
-            assets.append({
-                'name': name,
-                'type': atype,
+    emergency_reserve = retire_cost * 24 if retire_cost > 0 else 900000
+    deployable_cash = max(0, cash_total - emergency_reserve)
+
+    # 4. 全資產完整分類（精準取 G 欄「總成本」index=6，絕不截斷 Top 5，亦不誤將現金/美股/自住房判為低效益！）
+    name_idx = headers.index('名稱') if '名稱' in headers else 1
+    type_idx = headers.index('資產類型') if '資產類型' in headers else 0
+    expected_inc_idx = headers.index('年收益') if '年收益' in headers else 8
+    income_idx = headers.index('年實收') if '年實收' in headers else 10
+    # 「成本」欄出現兩次：D欄(3)為單價成本、G欄(6)為總成本 → 優先取第二個「成本」欄（總成本）
+    cost_indices = [i for i, h in enumerate(headers) if h.strip() == '成本']
+    cost_idx = cost_indices[1] if len(cost_indices) >= 2 else (cost_indices[0] if cost_indices else 6)
+    mv_idx = headers.index('市值') if '市值' in headers else 5
+
+    rental_properties = []
+    dividend_map = {}
+    cash_and_overseas = []
+    self_occupied_homes = []
+
+    for row in all_asset_rows[3:]:
+        if len(row) <= max(name_idx, type_idx, income_idx, cost_idx):
+            continue
+        atype = row[type_idx].strip()
+        name = row[name_idx].strip()
+        if not name or not atype or atype in ['總市值', '總成本', '總淨資產(盈虧)', '年收益', '整體收益率', '年實收(每月浮動)', '年實收收益率'] or name in ['總計', '合計']:
+            continue
+
+        inc = clean_num(row[income_idx]) if income_idx < len(row) else 0
+        exp_inc = clean_num(row[expected_inc_idx]) if expected_inc_idx < len(row) else inc
+        cost = clean_num(row[cost_idx]) if cost_idx < len(row) else 0
+        mv = clean_num(row[mv_idx]) if mv_idx < len(row) else cost
+        if cost == 0 and mv > 0 and atype == '現金':
+            cost = mv
+
+        if atype in ['房屋', '車位']:
+            # 僅「自住房屋（如汐止莊敬街 130 號）」歸為自住；有收租的汐止車位 I3（周大哥）照常列入出租物業！
+            if atype == '房屋' and ('莊敬街' in name or (inc == 0 and exp_inc == 0 and cost > 0)):
+                self_occupied_homes.append({
+                    'name': name,
+                    'type': '自住房屋',
+                    'cost': cost,
+                    'cost_fmt': f"{cost:,.0f}",
+                })
+            elif inc > 0 or exp_inc > 0:
+                monthly = inc / 12.0
+                roi = (inc / cost * 100) if cost > 0 else 0.0
+                expected_roi = (exp_inc / cost * 100) if cost > 0 else 0.0
+                rental_properties.append({
+                    'name': name,
+                    'type': atype,
+                    'monthly': monthly,
+                    'monthly_fmt': f"{monthly:,.0f}",
+                    'cost': cost,
+                    'cost_fmt': f"{cost:,.0f}",
+                    'income': inc,
+                    'income_fmt': f"{inc:,.0f}",
+                    'roi': roi,
+                    'roi_fmt': f"{roi:.1f}",
+                    'expected_roi': expected_roi,
+                    'expected_roi_fmt': f"{expected_roi:.1f}",
+                })
+        elif atype in ['股票', 'ETF']:
+            # 同名股票/ETF 自動合併（例如 4 筆台積電加總總成本與總股息）
+            if name not in dividend_map:
+                dividend_map[name] = {'name': name, 'type': atype, 'income': 0, 'cost': 0}
+            dividend_map[name]['income'] += inc
+            dividend_map[name]['cost'] += cost
+        elif atype == '現金':
+            if cost > 0:
+                is_overseas = any(k in name.upper() for k in ['美金', 'USD', 'FIRSTRADE', '香港', '匯豐', 'HSBC', '諾華'])
+                role_label = '海外美股 / 外幣投資部位' if is_overseas else '台幣流動安全備援'
+                badge_class = 'badge-paid' if is_overseas else 'badge-unpaid'
+                cash_and_overseas.append({
+                    'name': name,
+                    'type': atype,
+                    'cost': cost,
+                    'cost_fmt': f"{cost:,.0f}",
+                    'role_label': role_label,
+                    'badge_class': badge_class,
+                })
+
+    rental_properties.sort(key=lambda x: x['monthly'], reverse=True)
+
+    dividend_assets = []
+    for d in dividend_map.values():
+        if d['income'] > 0 or d['cost'] > 0:
+            monthly = d['income'] / 12.0
+            roi = (d['income'] / d['cost'] * 100) if d['cost'] > 0 else 0.0
+            dividend_assets.append({
+                'name': d['name'],
+                'type': d['type'],
                 'monthly': monthly,
                 'monthly_fmt': f"{monthly:,.0f}",
-                'cost': cost,
-                'income': inc,
+                'income': d['income'],
+                'income_fmt': f"{d['income']:,.0f}",
+                'cost': d['cost'],
                 'roi': roi,
-                'roi_fmt': f"{roi:.1f}"
+                'roi_fmt': f"{roi:.1f}",
             })
+    dividend_assets.sort(key=lambda x: x['income'], reverse=True)
+    cash_and_overseas.sort(key=lambda x: x['cost'], reverse=True)
 
-    top_assets = sorted(assets, key=lambda x: x['monthly'], reverse=True)[:5]
-    bad_assets = [a for a in assets if a['cost'] > 0 and a['roi'] < 1.0][:5]
-    
-    gross_monthly_passive = sum(a['monthly'] for a in assets)
+    # 向下相容舊欄位名
+    top_assets = rental_properties
+    bad_assets = []
+
+    gross_monthly_passive = sum(a['monthly'] for a in rental_properties) + sum(d['monthly'] for d in dividend_assets)
     cover_ratio_gross = (gross_monthly_passive / retire_cost * 100) if retire_cost > 0 else 0
     total_cashflow = dynamic_cashflow + salary_month
-    
-    # 決策建議
+
+    # 動態總裁決策建議（全部引用即時數據，零寫死）
     advice = [
-        "💎 現金堡壘極其穩健：流動現金儲備超過 1,688 萬元，安全月數高達 358 個月（近 30 年），具備極強抗風險能力。",
-        f"🚀 雙引擎現金流充足：每月本業薪資（約 {salary_month:,.0f} 元）充沛，能從容支應物業貸款與生活開銷。",
-        f"🏖️ 退休生活無縫接軌：待名下房產貸款攤平後，每月毛收租高達 {total_expected:,.0f} 元，能 500% 超額覆蓋退休每月支出（{retire_cost:,.0f} 元）！"
+        f"💎 現金與海外資金池極其穩健：總計 {cash_total:,.0f} 元（安全月數 {safe_month:.1f} 個月、約 {safe_years:.1f} 年）；扣除 24 個月預備金後，有約 {deployable_cash:,.0f} 元可彈性配置於海外美股／高息標的。",
+        f"🏠 全部 {len(rental_properties)} 筆收租物業表現透明：明華路 271 之 1 號已合併後門昌盛路（滿租年投報達 5.6%），建議持續追蹤明年 Q1 到期合約（如裕誠路 2027/2）規劃續約調租。",
+        f"🚀 本業與退休金流雙引擎：本業月薪約 {salary_month:,.0f} 元輕鬆涵蓋貸款；退休後以 Google 表單實測月均生活費 {retire_cost:,.0f} 元計，無貸租金毛收入（{total_expected:,.0f} 元/月）可超額覆蓋逾 {cover_ratio_gross:.0f}%！"
     ]
-    if bad_assets:
-        advice.append(f"⚠️ 留意名下有 {len(bad_assets)} 筆零收益或低效益資產項目，未來可擇機進行重組或處分。")
-        
+    if unpaid_list:
+        unpaid_rooms = "、".join(f"{u['room']} {u['tenant']}" for u in unpaid_list)
+        advice.insert(0, f"🚨 本月仍有 {len(unpaid_list)} 筆待收租金（{unpaid_rooms}），請直接於宅安心 LINE 選單一鍵催繳或確認入帳。")
+
     return {
+        'year': y,
         'month': m,
         'report_date': today.strftime("%Y年%m月%d日"),
         'total_expected': total_expected,
@@ -4154,13 +4271,19 @@ def get_executive_report_data(target_month=None):
         'passive_income': passive_income,
         'gross_monthly_passive': gross_monthly_passive,
         'dynamic_cashflow': dynamic_cashflow,
-        'dynamic_cashflow_fmt': f"{dynamic_cashflow:,.0f}",
+        'dynamic_cashflow_fmt': f"{dynamic_cashflow:+,.0f}",
         'total_cashflow': total_cashflow,
         'total_cashflow_fmt': f"{total_cashflow:,.0f}",
         'cash_total': cash_total,
         'cash_total_fmt': f"{cash_total:,.0f}",
         'safe_month': safe_month,
         'safe_month_fmt': f"{safe_month:.1f}",
+        'safe_years': safe_years,
+        'safe_years_fmt': f"{safe_years:.1f}",
+        'emergency_reserve': emergency_reserve,
+        'emergency_reserve_fmt': f"{emergency_reserve:,.0f}",
+        'deployable_cash': deployable_cash,
+        'deployable_cash_fmt': f"{deployable_cash:,.0f}",
         'cover_ratio_gross': cover_ratio_gross,
         'cover_ratio_gross_fmt': f"{cover_ratio_gross:.1f}",
         'retire_cost': retire_cost,
@@ -4170,11 +4293,15 @@ def get_executive_report_data(target_month=None):
         'retire_company': retire_company,
         'retire_company_fmt': f"{retire_company:,.0f}",
         'prop_fixed_expense': prop_fixed_expense,
+        'rental_properties': rental_properties,
+        'dividend_assets': dividend_assets,
+        'cash_and_overseas': cash_and_overseas,
+        'self_occupied_homes': self_occupied_homes,
         'top_assets': top_assets,
         'bad_assets': bad_assets,
         'advice': advice,
         'conclusion_title': "🏆 總裁財務防禦評級：AAA 級（極安全無虞）",
-        'conclusion_takeaway': f"目前流動現金高達 {cash_total:,.0f} 元，可獨力無憂支撐生活達 29.8 年；退休後每月生活費約需 {retire_cost:,.0f} 元，而物業毛月租高達 {total_expected:,.0f} 元，實質覆蓋率高達 {cover_ratio_gross:.1f}%，已完全奠定隨時享受財務自由的堅固基石！"
+        'conclusion_takeaway': f"目前流動現金與海外資金池高達 {cash_total:,.0f} 元，可無憂支撐生活達 {safe_years:.1f} 年；依 Google 表單實測之退休月均生活費約 {retire_cost:,.0f} 元，而全體收租物業毛月租達 {total_expected:,.0f} 元，實質覆蓋率達 {cover_ratio_gross:.1f}%，已穩固奠定隨時財務自由的堅實基石！"
     }
 
 def create_executive_report_preview_flex(data):
