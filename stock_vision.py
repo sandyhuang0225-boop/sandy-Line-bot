@@ -249,9 +249,11 @@ def parse_broker_screenshot(image_bytes, mime_type="image/jpeg", existing_realiz
                     net_p = round(clean_num(it.get("net_profit", sell_amt - buy_cost)), 2)
                     if shares <= 0 and buy_cost == 0 and net_p == 0:
                         continue
-                    # 過濾 AI 誤把「買進明細」當成賣出（真實賣出必有 sell_amount > 0）
+                    # 過濾 AI 誤把「買進明細」當成 -100% 虧損的假賣出；若僅漏掉賣出收入欄但有真實損益則保留並反推
                     if sell_amt <= 0 and buy_cost > 0:
-                        continue
+                        if abs(net_p + buy_cost) <= 5 or net_p == 0:
+                            continue
+                        sell_amt = round(buy_cost + net_p, 2)
                     sig = (dt, code or name, shares, int(round(net_p / 10.0)))
                     clean_items.append({
                         "date": dt,
