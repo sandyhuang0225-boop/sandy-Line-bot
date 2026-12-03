@@ -4221,9 +4221,10 @@ def get_executive_report_data(target_month=None, target_year=None):
         elif atype in ['股票', 'ETF']:
             # 同名股票/ETF 自動合併（例如 4 筆台積電加總總成本與總股息）
             if name not in dividend_map:
-                dividend_map[name] = {'name': name, 'type': atype, 'income': 0, 'cost': 0}
+                dividend_map[name] = {'name': name, 'type': atype, 'income': 0, 'cost': 0, 'mv': 0}
             dividend_map[name]['income'] += inc
             dividend_map[name]['cost'] += cost
+            dividend_map[name]['mv'] += mv
         elif atype == '現金':
             if cost > 0:
                 is_overseas = any(k in name.upper() for k in ['美金', 'USD', 'FIRSTRADE', '香港', '匯豐', 'HSBC', '諾華'])
@@ -4242,7 +4243,7 @@ def get_executive_report_data(target_month=None, target_year=None):
 
     dividend_assets = []
     for d in dividend_map.values():
-        if d['income'] > 0 or d['cost'] > 0:
+        if d['income'] > 0 or d['cost'] > 0 or d.get('mv', 0) > 0:
             monthly = d['income'] / 12.0
             roi = (d['income'] / d['cost'] * 100) if d['cost'] > 0 else 0.0
             dividend_assets.append({
@@ -4395,14 +4396,22 @@ def create_executive_report_preview_flex(data):
 
 SANDY_STOCK_TICKERS = {
     "台積電": ("2330.TW", "TPE:2330"),
-    "復華台灣科技優息": ("00929.TW", "TPE:00929"),
-    "中心上游半導體": ("00941.TW", "TPE:00941"),
-    "中信上游半導體": ("00941.TW", "TPE:00941"),
-    "今國光": ("6209.TW", "TPE:6209"),
+    "主動統一升級50": ("00403A.TW", "TPE:00403A"),
+    "元大台灣50": ("0050.TW", "TPE:0050"),
+    "富邦科技": ("0052.TW", "TPE:0052"),
     "愛普": ("6531.TW", "TPE:6531"),
     "元大美債20年": ("00679B.TWO", None),
     "群益EGS投等債": ("00937B.TWO", None),
     "群益ESG投等債": ("00937B.TWO", None),
+    "欣興": ("3037.TW", "TPE:3037"),
+    "景碩": ("3189.TW", "TPE:3189"),
+    "台勝科": ("3532.TW", "TPE:3532"),
+    "中探針": ("6217.TWO", None),
+    "漢測": ("7856.TWO", None),
+    "復華台灣科技優息": ("00929.TW", "TPE:00929"),
+    "中心上游半導體": ("00941.TW", "TPE:00941"),
+    "中信上游半導體": ("00941.TW", "TPE:00941"),
+    "今國光": ("6209.TW", "TPE:6209"),
     "亞電": ("4939.TWO", None),
 }
 
@@ -4411,16 +4420,29 @@ def _fetch_yahoo_live_price(yahoo_sym):
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_sym}?interval=1d&range=5d"
     resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
     data = resp.json()
-    meta = data["chart"]["result"][0]["meta"]
+    res = data.get("chart", {}).get("result")
+    if not res:
+        return None
+    meta = res[0]["meta"]
     p = meta.get("regularMarketPrice")
     return round(float(p), 2) if p is not None else None
 
 def sync_sandy_stock_prices_to_sheet():
-    """抓取 Sandy 宅安心《資產總覽》所有上市＋上櫃股票/ETF 即時股價並寫回試算表"""
+    """抓取 Sandy 宅安心《資產總覽》所有上市＋上櫃＋興櫃股票/ETF 即時股價並寫回試算表"""
     ws = get_worksheet("資產總覽")
     if not ws:
         return {"ok": False, "error": "找不到資產總覽分頁"}
     rows = ws.get_all_values()
+    # 同時讀取《股息收入》對照股票代號，未來新增任何新股都能自動偵測報價
+    code_map = {}
+    ws_div = get_worksheet("股息收入")
+    if ws_div:
+        for dr in ws_div.get_all_values()[3:]:
+            if len(dr) >= 2 and dr[0].strip() and dr[1].strip():
+                code = dr[0].strip().lstrip("'")
+                if code.isdigit() and len(code) <= 2:
+                    code = code.zfill(4)
+                code_map[dr[1].strip()] = code
     price_cache = {}
     updates = []
     summary = []
@@ -4436,6 +4458,18 @@ def sync_sandy_stock_prices_to_sheet():
             if kw in name:
                 matched = pair
                 break
+        if not matched and name in code_map:
+            code = code_map[name]
+            for suffix, gf_prefix in ((".TW", f"TPE:{code}"), (".TWO", None)):
+                cand = f"{code}{suffix}"
+                if cand not in price_cache:
+                    try:
+                        price_cache[cand] = _fetch_yahoo_live_price(cand)
+                    except Exception:
+                        price_cache[cand] = None
+                if price_cache[cand] is not None:
+                    matched = (cand, gf_prefix)
+                    break
         if not matched:
             continue
         y_sym, gf_sym = matched
