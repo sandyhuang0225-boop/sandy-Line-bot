@@ -143,6 +143,7 @@ def parse_broker_screenshot(image_bytes, mime_type="image/jpeg", existing_realiz
 
 1. mode = "realized"（已實現損益 / 賣出損益 / 對帳單賣出明細）：
    畫面通常包含「已實現損益」、「賣出日期/成交日」、「買進成本/付出成本」、「賣出收入/淨收付」、「損益/淨損益」等欄位。
+   ⚠️ 極重要防呆規則：若截圖為「歷史對帳單 / 成交明細」同時混合了「現買／買進／定期定額買進」與「賣出」，請**嚴格忽略所有僅為『買進』、尚未賣出的紀錄**（絕對不可把買進付出金額當成賣出收入 0、虧損 -100%！），只輸出真正「已賣出／有已實現損益」的項目！
    每筆請輸出：
    - date: "YYYY-MM-DD"（若圖上只有 MM/DD，年份請補上 {today_str[:4]}；若完全沒日期，填 "{today_str}"）
    - code: 股票代號（純字串，如 "3037"、"0050"、"00679B"；若圖上沒寫代號可留空 ""）
@@ -230,6 +231,9 @@ def parse_broker_screenshot(image_bytes, mime_type="image/jpeg", existing_realiz
                     sell_amt = round(clean_num(it.get("sell_amount", 0)), 2)
                     net_p = round(clean_num(it.get("net_profit", sell_amt - buy_cost)), 2)
                     if shares <= 0 and buy_cost == 0 and net_p == 0:
+                        continue
+                    # 過濾 AI 誤把「買進明細」當成 sell_amount=0、net_profit=-buy_cost (-100%虧損) 的假賣出
+                    if sell_amt == 0 and buy_cost > 0 and abs(net_p + buy_cost) <= 5:
                         continue
                     sig = (dt, code or name, shares, int(round(net_p / 10.0)))
                     clean_items.append({
