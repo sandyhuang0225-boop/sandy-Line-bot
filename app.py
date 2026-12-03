@@ -69,6 +69,9 @@ try:
 except Exception as e:
     print(f"[FamilyHome] Mount error: {e}")
 
+# ==================== 【方案A台股帳本＆Gemini視覺AI截圖記帳】====================
+import stock_vision
+
 @app.route("/health", methods=['GET'])
 def health():
     return "OK (Sandy + KisCare + Family Online)", 200
@@ -1235,6 +1238,7 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
         ButtonComponent(action=MessageAction(label=f"🏦 查詢 {dt_tw.year}年{current_m}月貸款", text=f"查 {dt_tw.year}年{current_m}月貸款"), style='primary', color='#6f42c1', height='sm'),
         ButtonComponent(action=URIAction(label="⚡ 明華路水電分帳計算器", uri=f"https://sandy-line-bot.onrender.com/utility_calc?key={SANDY_ADMIN_KEY}"), style='primary', color='#fd7e14', height='sm'),
         ButtonComponent(action=URIAction(label="👑 總裁財務與資產月報", uri=f"https://sandy-line-bot.onrender.com/executive_report?key={SANDY_ADMIN_KEY}"), style='primary', color='#212529', height='sm'),
+        ButtonComponent(action=MessageAction(label="📸 券商截圖 AI 記帳（股票買賣）", text="記股票"), style='primary', color='#7c3aed', height='sm'),
         ButtonComponent(action=MessageAction(label="🚄 總裁高鐵差旅秘書", text="高鐵"), style='primary', color='#ea580c', height='sm'),
         ButtonComponent(action=MessageAction(label="⏳ 查即將到期合約（約3個月/年底）", text="查即將到期合約"), style='secondary', height='sm'),
         ButtonComponent(action=MessageAction(label="🔄 切換測試/正式模式", text="切換模式"), style='secondary', height='sm'),
@@ -3725,13 +3729,171 @@ EXECUTIVE_REPORT_HTML = """
   <div class="header-banner">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
       <div class="badge-vip" style="margin-bottom:0;">👑 TOP SECRET ｜ 總裁決策專用</div>
-      <button id="syncStockBtn" onclick="syncLiveStocks()" style="background:rgba(251,191,36,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.45);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">
-        🔄 同步台股／債券ETF即時股價
-      </button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="syncStockBtn" onclick="syncLiveStocks()" style="background:rgba(251,191,36,0.18);color:#fde68a;border:1px solid rgba(251,191,36,0.45);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">
+          🔄 同步台股／債券ETF即時股價
+        </button>
+        <button onclick="openVisionModal()" style="background:rgba(167,139,250,0.22);color:#ddd6fe;border:1px solid rgba(167,139,250,0.55);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;">
+          📸 券商截圖 AI 記帳
+        </button>
+      </div>
     </div>
     <h1 style="margin-top:10px;">Sandy 總裁財務與資產決策月報</h1>
-    <div class="subtitle">{{ data.report_date }} 匯總 ｜ 宅安心資產管理系統即時分析（上市台股 GOOGLEFINANCE＋上櫃債券ETF即時連線）</div>
+    <div class="subtitle">{{ data.report_date }} 匯總 ｜ 宅安心資產管理系統即時分析（方案A獨立台股帳本＋Gemini視覺AI截圖記帳）</div>
+
+    <!-- Gemini 視覺 AI 券商截圖記帳視窗 -->
+    <div id="stockVisionModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:9999;overflow-y:auto;padding:18px 12px;">
+      <div style="max-width:740px;margin:20px auto;background:#111827;border:1px solid rgba(167,139,250,0.45);border-radius:18px;padding:20px;color:#f8fafc;box-shadow:0 20px 50px rgba(0,0,0,0.6);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-size:17px;font-weight:800;color:#ddd6fe;">📸 券商截圖 Gemini 視覺 AI 自動記帳</div>
+          <button onclick="closeVisionModal()" style="background:transparent;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">✕</button>
+        </div>
+        <div style="font-size:12.5px;color:#cbd5e1;line-height:1.6;margin-bottom:14px;">
+          支援富邦／元大／中信／國泰等券商 App 的<strong>「已實現損益」</strong>或<strong>「庫存損益」</strong>截圖（可一次選多張）。<br>
+          AI 辨識後會先列出預覽清單給妳確認數字與防重複，點<strong>「確認寫入試算表」</strong>才會真正入帳！
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+          <input type="file" id="visionFileInput" accept="image/*" multiple style="flex:1;min-width:200px;background:#1e293b;color:#e2e8f0;border:1px dashed rgba(167,139,250,0.6);border-radius:10px;padding:10px;font-size:13px;">
+          <button id="visionParseBtn" onclick="parseVisionImages()" style="background:linear-gradient(135deg,#7c3aed,#5b21b6);color:#fff;border:none;border-radius:10px;padding:11px 16px;font-size:13px;font-weight:800;cursor:pointer;">
+            🤖 開始 AI 辨識
+          </button>
+        </div>
+        <div id="visionStatus" style="font-size:13px;color:#fde68a;margin-bottom:10px;"></div>
+        <div id="visionPreviewBox" style="display:none;">
+          <div id="visionModeLabel" style="font-size:13px;font-weight:800;color:#6ee7b7;margin-bottom:8px;"></div>
+          <div style="overflow-x:auto;border:1px solid rgba(255,255,255,0.12);border-radius:10px;margin-bottom:12px;">
+            <table id="visionPreviewTable" style="width:100%;border-collapse:collapse;font-size:12px;"></table>
+          </div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;">
+            <button onclick="closeVisionModal()" style="background:#334155;color:#e2e8f0;border:none;border-radius:10px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;">取消</button>
+            <button id="visionCommitBtn" onclick="commitVisionItems()" style="background:linear-gradient(135deg,#10b981,#059669);color:#fff;border:none;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:800;cursor:pointer;">✅ 確認寫入 Google 試算表</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script>
+      let _visionMode = 'realized';
+      let _visionBroker = '券商App截圖';
+      let _visionItems = [];
+
+      function openVisionModal() {
+        document.getElementById('stockVisionModal').style.display = 'block';
+        document.getElementById('visionStatus').textContent = '';
+        document.getElementById('visionPreviewBox').style.display = 'none';
+      }
+      function closeVisionModal() {
+        document.getElementById('stockVisionModal').style.display = 'none';
+      }
+      async function parseVisionImages() {
+        const input = document.getElementById('visionFileInput');
+        if (!input.files || !input.files.length) {
+          document.getElementById('visionStatus').textContent = '⚠️ 請先選擇至少 1 張券商截圖喔！';
+          return;
+        }
+        const btn = document.getElementById('visionParseBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ Gemini AI 判讀中...';
+        document.getElementById('visionStatus').textContent = '🤖 正在用 Gemini 視覺 AI 辨識 ' + input.files.length + ' 張截圖...';
+        const fd = new FormData();
+        for (const f of input.files) fd.append('images', f);
+        try {
+          const r = await fetch('/api/stock_vision/parse?key={{ admin_key }}', {method: 'POST', body: fd});
+          const d = await r.json();
+          if (!d.ok) {
+            document.getElementById('visionStatus').textContent = '❌ ' + (d.error || '辨識失敗');
+          } else {
+            _visionMode = d.mode;
+            _visionBroker = d.broker || '券商App截圖';
+            _visionItems = d.items || [];
+            renderVisionPreview();
+            document.getElementById('visionStatus').textContent = '✅ 辨識完成（共 ' + _visionItems.length + ' 筆，來源：' + _visionBroker + '），請確認後寫入：';
+          }
+        } catch (e) {
+          document.getElementById('visionStatus').textContent = '❌ 連線失敗：' + e;
+        }
+        btn.disabled = false;
+        btn.textContent = '🤖 開始 AI 辨識';
+      }
+      function renderVisionPreview() {
+        const box = document.getElementById('visionPreviewBox');
+        const tbl = document.getElementById('visionPreviewTable');
+        const lbl = document.getElementById('visionModeLabel');
+        box.style.display = 'block';
+        if (_visionMode === 'realized') {
+          lbl.textContent = '📂 判定類型：【已實現賣股損益】→ 寫入《股票已實現損益》分頁';
+          let html = '<thead><tr style="background:#1e293b;color:#fde68a;"><th>選</th><th>日期</th><th>代號</th><th>名稱</th><th>股數</th><th>買進成本</th><th>賣出收入</th><th>淨損益</th><th>狀態</th></tr></thead><tbody>';
+          _visionItems.forEach((it, i) => {
+            const chk = it.is_duplicate ? '' : 'checked';
+            const badge = it.is_duplicate ? '<span style="color:#fda4af;font-weight:700;">⚠️疑似重複</span>' : '<span style="color:#6ee7b7;">新筆</span>';
+            html += `<tr style="border-top:1px solid rgba(255,255,255,0.08);">
+              <td><input type="checkbox" class="v-chk" data-idx="${i}" ${chk}></td>
+              <td><input class="v-in" data-idx="${i}" data-k="date" value="${it.date||''}" style="width:92px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="code" value="${it.code||''}" style="width:58px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="name" value="${it.name||''}" style="width:78px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="shares" value="${it.shares||0}" style="width:62px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="buy_cost" value="${it.buy_cost||0}" style="width:78px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="sell_amount" value="${it.sell_amount||0}" style="width:78px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="net_profit" value="${it.net_profit||0}" style="width:76px;background:#0f172a;color:#fde68a;font-weight:700;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td>${badge}</td>
+            </tr>`;
+          });
+          tbl.innerHTML = html + '</tbody>';
+        } else {
+          lbl.textContent = '📂 判定類型：【現有庫存損益】→ 更新《台股持股與股息》股數與買進均價';
+          let html = '<thead><tr style="background:#1e293b;color:#fde68a;"><th>選</th><th>代號</th><th>名稱</th><th>類型</th><th>持有股數</th><th>買進均價</th><th>參考現價</th></tr></thead><tbody>';
+          _visionItems.forEach((it, i) => {
+            html += `<tr style="border-top:1px solid rgba(255,255,255,0.08);">
+              <td><input type="checkbox" class="v-chk" data-idx="${i}" checked></td>
+              <td><input class="v-in" data-idx="${i}" data-k="code" value="${it.code||''}" style="width:64px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="name" value="${it.name||''}" style="width:96px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="asset_type" value="${it.asset_type||'股票'}" style="width:52px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="shares" value="${it.shares||0}" style="width:72px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="avg_cost" value="${it.avg_cost||0}" style="width:72px;background:#0f172a;color:#fde68a;font-weight:700;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+              <td><input class="v-in" data-idx="${i}" data-k="current_price" value="${it.current_price||0}" style="width:68px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:4px;padding:3px;"></td>
+            </tr>`;
+          });
+          tbl.innerHTML = html + '</tbody>';
+        }
+      }
+      async function commitVisionItems() {
+        document.querySelectorAll('.v-in').forEach(el => {
+          const i = parseInt(el.dataset.idx, 10);
+          _visionItems[i][el.dataset.k] = el.value;
+        });
+        const selected = [];
+        document.querySelectorAll('.v-chk').forEach(ch => {
+          if (ch.checked) selected.push(_visionItems[parseInt(ch.dataset.idx, 10)]);
+        });
+        if (!selected.length) {
+          document.getElementById('visionStatus').textContent = '⚠️ 請至少勾選 1 筆要寫入的資料！';
+          return;
+        }
+        const btn = document.getElementById('visionCommitBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ 寫入試算表中...';
+        try {
+          const r = await fetch('/api/stock_vision/commit?key={{ admin_key }}', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({mode: _visionMode, broker: _visionBroker, items: selected})
+          });
+          const d = await r.json();
+          if (d.ok) {
+            document.getElementById('visionStatus').textContent = '🎉 寫入成功！即將重新整理月報...';
+            setTimeout(() => location.reload(), 900);
+          } else {
+            document.getElementById('visionStatus').textContent = '❌ 寫入失敗：' + (d.error || '未知錯誤');
+            btn.disabled = false;
+            btn.textContent = '✅ 確認寫入 Google 試算表';
+          }
+        } catch (e) {
+          document.getElementById('visionStatus').textContent = '❌ 網路錯誤：' + e;
+          btn.disabled = false;
+          btn.textContent = '✅ 確認寫入 Google 試算表';
+        }
+      }
+
       async function syncLiveStocks() {
         const btn = document.getElementById('syncStockBtn');
         btn.disabled = true;
@@ -3949,16 +4111,16 @@ EXECUTIVE_REPORT_HTML = """
 
     {% if data.dividend_assets %}
     <div style="margin-top: 18px;">
-      <div style="font-size: 13px; font-weight:700; color: var(--blue); margin-bottom: 6px;">📈 股票與 ETF 股息現金流排行（同名持股已自動加總，以總成本計殖利率）：</div>
+      <div style="font-size: 13px; font-weight:700; color: var(--blue); margin-bottom: 6px;">📈 台股與 ETF 現有持股明細（取自《台股持股與股息》獨立帳本，共 {{ data.dividend_assets|length }} 檔）：</div>
       <div class="table-container">
         <table>
           <thead>
             <tr>
               <th>標的名稱</th>
               <th>類型</th>
-              <th>月均股息</th>
-              <th>年實領</th>
-              <th>殖利率</th>
+              <th>市值</th>
+              <th>年實領股息</th>
+              <th>股息殖利率</th>
             </tr>
           </thead>
           <tbody>
@@ -3966,14 +4128,59 @@ EXECUTIVE_REPORT_HTML = """
             <tr>
               <td><b>{{ d.name }}</b></td>
               <td>{{ d.type }}</td>
-              <td class="text-blue"><b>+{{ d.monthly_fmt }} 元</b></td>
-              <td>{{ d.income_fmt }} 元</td>
+              <td>{{ d.mv_fmt if d.mv_fmt else '-' }} 元</td>
+              <td class="text-blue"><b>+{{ d.income_fmt }} 元</b></td>
               <td>{{ d.roi_fmt }}%</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+    </div>
+    {% endif %}
+
+    {% if data.realized_summary %}
+    <div style="margin-top: 18px; padding: 14px; background: rgba(167,139,250,0.09); border: 1px solid rgba(167,139,250,0.32); border-radius: 12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div style="font-size: 13px; font-weight:800; color: #ddd6fe;">💰 股票已實現買賣戰績（取自《股票已實現損益》）</div>
+        <button onclick="openVisionModal()" style="background:rgba(167,139,250,0.22);color:#ddd6fe;border:1px solid rgba(167,139,250,0.5);border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;">+ 截圖補登賣股</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px;">
+        <div style="background:rgba(15,23,42,0.6);border-radius:10px;padding:10px;">
+          <div style="font-size:11px;color:#94a3b8;">{{ data.realized_summary.year }} 年已實現淨損益</div>
+          <div style="font-size:18px;font-weight:900;color:{{ '#34d399' if data.realized_summary.year_profit >= 0 else '#fb7185' }};">{{ data.realized_summary.year_profit_fmt }} 元</div>
+        </div>
+        <div style="background:rgba(15,23,42,0.6);border-radius:10px;padding:10px;">
+          <div style="font-size:11px;color:#94a3b8;">歷年累計已實現淨損益</div>
+          <div style="font-size:18px;font-weight:900;color:{{ '#fde68a' if data.realized_summary.all_profit >= 0 else '#fb7185' }};">{{ data.realized_summary.all_profit_fmt }} 元</div>
+        </div>
+        <div style="background:rgba(15,23,42,0.6);border-radius:10px;padding:10px;">
+          <div style="font-size:11px;color:#94a3b8;">已登錄賣出筆數</div>
+          <div style="font-size:18px;font-weight:900;color:#e2e8f0;">{{ data.realized_summary.trade_count }} 筆</div>
+        </div>
+      </div>
+      {% if data.realized_summary.trades %}
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr><th>日期</th><th>標的</th><th>股數</th><th>淨損益</th><th>報酬率</th></tr>
+          </thead>
+          <tbody>
+            {% for t in data.realized_summary.trades[:10] %}
+            <tr>
+              <td>{{ t.date }}</td>
+              <td><b>{{ t.name }}</b></td>
+              <td>{{ t.shares_fmt }}</td>
+              <td style="color:{{ '#34d399' if t.net_profit >= 0 else '#fb7185' }};font-weight:700;">{{ t.net_profit_fmt }} 元</td>
+              <td>{{ t.roi_fmt }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div style="font-size:12px;color:#94a3b8;">尚無已實現賣出紀錄——點右上角「📸 券商截圖 AI 記帳」或於宅安心 LINE 輸入「記股票」傳券商截圖即可自動匯入！</div>
+      {% endif %}
     </div>
     {% endif %}
 
@@ -4252,23 +4459,32 @@ def get_executive_report_data(target_month=None, target_year=None):
 
     rental_properties.sort(key=lambda x: x['monthly'], reverse=True)
 
-    dividend_assets = []
-    for d in dividend_map.values():
-        if d['income'] > 0 or d['cost'] > 0 or d.get('mv', 0) > 0:
-            monthly = d['income'] / 12.0
-            roi = (d['income'] / d['cost'] * 100) if d['cost'] > 0 else 0.0
-            dividend_assets.append({
-                'name': d['name'],
-                'type': d['type'],
-                'monthly': monthly,
-                'monthly_fmt': f"{monthly:,.0f}",
-                'income': d['income'],
-                'income_fmt': f"{d['income']:,.0f}",
-                'cost': d['cost'],
-                'roi': roi,
-                'roi_fmt': f"{roi:.1f}",
-            })
-    dividend_assets.sort(key=lambda x: x['income'], reverse=True)
+    # 方案 A：優先從獨立分頁《台股持股與股息》讀取完整個股明細，並讀取《股票已實現損益》戰績
+    ws_hold = get_worksheet("台股持股與股息")
+    ws_real = get_worksheet("股票已實現損益")
+    realized_summary = stock_vision.load_realized_trades(ws_real)
+    if ws_hold:
+        dividend_assets = stock_vision.load_holdings_from_sheet(ws_hold)
+    else:
+        dividend_assets = []
+        for d in dividend_map.values():
+            if d['income'] > 0 or d['cost'] > 0 or d.get('mv', 0) > 0:
+                monthly = d['income'] / 12.0
+                roi = (d['income'] / d['cost'] * 100) if d['cost'] > 0 else 0.0
+                dividend_assets.append({
+                    'name': d['name'],
+                    'type': d['type'],
+                    'mv': d.get('mv', 0),
+                    'mv_fmt': f"{d.get('mv', 0):,.0f}",
+                    'monthly': monthly,
+                    'monthly_fmt': f"{monthly:,.0f}",
+                    'income': d['income'],
+                    'income_fmt': f"{d['income']:,.0f}",
+                    'cost': d['cost'],
+                    'roi': roi,
+                    'roi_fmt': f"{roi:.1f}",
+                })
+        dividend_assets.sort(key=lambda x: x['income'], reverse=True)
     cash_and_overseas.sort(key=lambda x: x['cost'], reverse=True)
 
     # 向下相容舊欄位名
@@ -4341,6 +4557,7 @@ def get_executive_report_data(target_month=None, target_year=None):
         'prop_fixed_expense': prop_fixed_expense,
         'rental_properties': rental_properties,
         'dividend_assets': dividend_assets,
+        'realized_summary': realized_summary,
         'cash_and_overseas': cash_and_overseas,
         'self_occupied_homes': self_occupied_homes,
         'top_assets': top_assets,
@@ -4439,21 +4656,14 @@ def _fetch_yahoo_live_price(yahoo_sym):
     return round(float(p), 2) if p is not None else None
 
 def sync_sandy_stock_prices_to_sheet():
-    """抓取 Sandy 宅安心《資產總覽》所有上市＋上櫃＋興櫃股票/ETF 即時股價並寫回試算表"""
+    """抓取 Sandy 宅安心《台股持股與股息》所有上市＋上櫃＋興櫃股票/ETF 即時股價並寫回試算表"""
+    ws_hold = get_worksheet("台股持股與股息")
+    if ws_hold:
+        return stock_vision.sync_holdings_live_prices(ws_hold, SANDY_STOCK_TICKERS, _fetch_yahoo_live_price)
     ws = get_worksheet("資產總覽")
     if not ws:
-        return {"ok": False, "error": "找不到資產總覽分頁"}
+        return {"ok": False, "error": "找不到台股持股與股息或資產總覽分頁"}
     rows = ws.get_all_values()
-    # 同時讀取《股息收入》對照股票代號，未來新增任何新股都能自動偵測報價
-    code_map = {}
-    ws_div = get_worksheet("股息收入")
-    if ws_div:
-        for dr in ws_div.get_all_values()[3:]:
-            if len(dr) >= 2 and dr[0].strip() and dr[1].strip():
-                code = dr[0].strip().lstrip("'")
-                if code.isdigit() and len(code) <= 2:
-                    code = code.zfill(4)
-                code_map[dr[1].strip()] = code
     price_cache = {}
     updates = []
     summary = []
@@ -4469,18 +4679,6 @@ def sync_sandy_stock_prices_to_sheet():
             if kw in name:
                 matched = pair
                 break
-        if not matched and name in code_map:
-            code = code_map[name]
-            for suffix, gf_prefix in ((".TW", f"TPE:{code}"), (".TWO", None)):
-                cand = f"{code}{suffix}"
-                if cand not in price_cache:
-                    try:
-                        price_cache[cand] = _fetch_yahoo_live_price(cand)
-                    except Exception:
-                        price_cache[cand] = None
-                if price_cache[cand] is not None:
-                    matched = (cand, gf_prefix)
-                    break
         if not matched:
             continue
         y_sym, gf_sym = matched
@@ -4499,6 +4697,59 @@ def sync_sandy_stock_prices_to_sheet():
     if updates:
         ws.batch_update(updates, value_input_option="USER_ENTERED")
     return {"ok": True, "updated_count": len(updates), "items": summary}
+
+@app.route("/api/stock_vision/parse", methods=["POST"])
+def api_stock_vision_parse():
+    """Gemini 視覺 AI 辨識券商截圖（僅限高強度密鑰存取，先回傳預覽不直接寫入）"""
+    _check_admin_key()
+    files = request.files.getlist("images")
+    if not files:
+        return jsonify({"ok": False, "error": "請上傳至少 1 張券商截圖"}), 400
+    ws_real = get_worksheet("股票已實現損益")
+    existing_trades = stock_vision.load_realized_trades(ws_real).get("trades", [])
+    merged_items = []
+    detected_mode = None
+    detected_broker = "券商App截圖"
+    errors = []
+    for f in files:
+        img_bytes = f.read()
+        if not img_bytes:
+            continue
+        mime = f.mimetype or "image/jpeg"
+        res = stock_vision.parse_broker_screenshot(img_bytes, mime_type=mime, existing_realized=existing_trades)
+        if res.get("ok"):
+            if detected_mode is None:
+                detected_mode = res["mode"]
+            if res.get("broker"):
+                detected_broker = res["broker"]
+            merged_items.extend(res.get("items", []))
+        else:
+            errors.append(res.get("error", "辨識失敗"))
+    if not merged_items:
+        return jsonify({"ok": False, "error": "；".join(errors) or "未辨識出有效股票明細"}), 400
+    return jsonify({
+        "ok": True,
+        "mode": detected_mode or "realized",
+        "broker": detected_broker,
+        "items": merged_items,
+        "warnings": errors,
+    })
+
+@app.route("/api/stock_vision/commit", methods=["POST"])
+def api_stock_vision_commit():
+    """將 Sandy 預覽確認後的券商明細寫入 Google 試算表"""
+    _check_admin_key()
+    payload = request.get_json(force=True) or {}
+    mode = payload.get("mode", "realized")
+    broker = payload.get("broker", "AI截圖辨識")
+    items = payload.get("items") or []
+    if not items:
+        return jsonify({"ok": False, "error": "沒有可寫入的項目"}), 400
+    if mode == "holdings":
+        res = stock_vision.commit_holdings_updates(get_worksheet("台股持股與股息"), items)
+    else:
+        res = stock_vision.commit_realized_records(get_worksheet("股票已實現損益"), items, default_broker=broker)
+    return jsonify(res), (200 if res.get("ok") else 500)
 
 @app.route("/api/sync_stock_prices", methods=["GET", "POST"])
 def api_sync_stock_prices():
@@ -5808,6 +6059,55 @@ def handle_message(event):
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ 同步股價失敗：{res.get('error')}"))
             return
 
+        # ── 📸 券商截圖 Gemini 視覺 AI 記帳模式（僅限 Sandy 本人）──
+        if text in ["記股票", "记股票", "券商截圖", "券商截图", "股票截圖", "股票截图", "記賣股"]:
+            stock_vision.enable_line_stock_mode(MY_LINE_USER_ID, ttl_sec=600)
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(
+                text="📸 已開啟【券商截圖 AI 記帳模式】（10 分鐘有效）！\n\n"
+                     "請直接把券商 App 的以下任一種截圖傳給我：\n"
+                     "1️⃣「已實現損益」→ 自動記進《股票已實現損益》\n"
+                     "2️⃣「庫存損益 / 未實現損益」→ 自動更新《台股持股與股息》股數與均價\n\n"
+                     "🤖 Gemini 視覺 AI 辨識完會先回傳確認清單，您點「確認寫入」才會入帳！\n"
+                     "（要提前結束可輸入「退出記股票」，平時租客傳修繕照片完全不受影響）"
+            ))
+            return
+
+        if text in ["退出記股票", "取消記股票", "結束記股票"]:
+            stock_vision.disable_line_stock_mode(MY_LINE_USER_ID)
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 已關閉券商截圖記帳模式，恢復一般模式。"))
+            return
+
+        if text.startswith("確認寫入股票|"):
+            bid = text.split("|", 1)[1].strip()
+            batch = stock_vision.pop_pending_batch(bid)
+            if not batch:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ 這批辨識暫存已寫入過或超過 30 分鐘已過期，請重新傳送截圖。"))
+                return
+            if batch["mode"] == "holdings":
+                res = stock_vision.commit_holdings_updates(get_worksheet("台股持股與股息"), batch["items"])
+                if res.get("ok"):
+                    msg = f"✅ 已成功寫入《台股持股與股息》！\n• 更新既有持股：{res['updated_count']} 檔\n• 新增持股：{res['added_count']} 檔\n\n《資產總覽》與《總裁月報》已自動重算！"
+                else:
+                    msg = f"⚠️ 寫入失敗：{res.get('error')}"
+            else:
+                # 跳過疑似重複的項目（只寫入新筆）
+                fresh = [x for x in batch["items"] if not x.get("is_duplicate")]
+                if not fresh:
+                    fresh = batch["items"]
+                res = stock_vision.commit_realized_records(get_worksheet("股票已實現損益"), fresh, default_broker=batch.get("broker", "LINE截圖AI"))
+                if res.get("ok"):
+                    msg = f"🎉 已成功寫入《股票已實現損益》！\n• 本次新增：{res['added_count']} 筆\n• 本次合計淨損益：{res['total_profit_fmt']} 元\n\n《資產總覽》與《總裁月報》已自動同步！"
+                else:
+                    msg = f"⚠️ 寫入失敗：{res.get('error')}"
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
+            return
+
+        if text.startswith("取消寫入股票|"):
+            bid = text.split("|", 1)[1].strip()
+            stock_vision.pop_pending_batch(bid)
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="🗑️ 已取消此批寫入，未改動任何試算表資料。"))
+            return
+
         # ── 👑 總裁財務與資產月報 ──
         if any(kw in text for kw in ["總裁月報", "財務月報", "資產月報", "總裁財務", "財務報告", "決策月報", "月報"]):
             data = get_executive_report_data()
@@ -6264,6 +6564,83 @@ def handle_media_message(event):
         return
 
     user_id = event.source.user_id
+
+    # 📸 若為管理員 Sandy 且已開啟「券商截圖 AI 記帳模式」，優先以 Gemini Vision 辨識（絕不干擾房客修繕照片）
+    if user_id == MY_LINE_USER_ID and isinstance(event.message, ImageMessage) and stock_vision.is_line_stock_mode(user_id):
+        try:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(
+                text="🤖 Gemini 視覺 AI 正在判讀您的券商截圖，約 3–5 秒後回傳確認清單..."
+            ))
+        except Exception as re_err:
+            print(f"回覆AI辨識中失敗: {re_err}")
+
+        def _async_stock_vision():
+            try:
+                content = line_bot_api.get_message_content(msg_id)
+                img_bytes = b"".join(content.iter_content())
+                ws_real = get_worksheet("股票已實現損益")
+                existing_trades = stock_vision.load_realized_trades(ws_real).get("trades", [])
+                res = stock_vision.parse_broker_screenshot(img_bytes, mime_type="image/jpeg", existing_realized=existing_trades)
+                if not res.get("ok"):
+                    line_bot_api.push_message(MY_LINE_USER_ID, TextSendMessage(text=f"⚠️ 券商截圖辨識失敗：\n{res.get('error')}"))
+                    return
+                mode = res["mode"]
+                broker = res.get("broker", "券商App截圖")
+                items = res["items"]
+                bid = stock_vision.save_pending_batch(mode, broker, items)
+                mode_zh = "已實現賣股損益 →《股票已實現損益》" if mode == "realized" else "現有庫存更新 →《台股持股與股息》"
+                rows_ui = [
+                    TextComponent(text=f"來源：{broker}（共 {len(items)} 筆）", size="xs", color="#64748b"),
+                    SeparatorComponent(margin="sm"),
+                ]
+                for it in items[:12]:
+                    if mode == "realized":
+                        dup_tag = "⚠️重複 " if it.get("is_duplicate") else ""
+                        p_val = it.get("net_profit", 0)
+                        p_col = "#10b981" if p_val >= 0 else "#ef4444"
+                        rows_ui.append(create_row(
+                            f"{dup_tag}{it.get('name')} ({it.get('shares',0):,}股)",
+                            f"{p_val:+,.0f} 元",
+                            weight="bold", color=p_col
+                        ))
+                    else:
+                        rows_ui.append(create_row(
+                            f"{it.get('name')} ({it.get('shares',0):,}股)",
+                            f"均價 {it.get('avg_cost',0):,.2f}",
+                            weight="bold", color="#0f172a"
+                        ))
+                if len(items) > 12:
+                    rows_ui.append(TextComponent(text=f"... 另有 {len(items)-12} 筆", size="xxs", color="#94a3b8"))
+                rows_ui.extend([
+                    SeparatorComponent(margin="md"),
+                    ButtonComponent(
+                        action=MessageAction(label="✅ 確認寫入 Google 試算表", text=f"確認寫入股票|{bid}"),
+                        style="primary", color="#10b981", height="sm"
+                    ),
+                    ButtonComponent(
+                        action=MessageAction(label="❌ 取消不寫入", text=f"取消寫入股票|{bid}"),
+                        style="secondary", height="sm", margin="sm"
+                    ),
+                ])
+                card = FlexSendMessage(
+                    alt_text="【🤖 券商截圖 AI 辨識結果確認】",
+                    contents=BubbleContainer(
+                        body=BoxComponent(layout="vertical", padding_all="none", contents=[
+                            BoxComponent(layout="vertical", padding_all="lg", background_color="#4c1d95", contents=[
+                                TextComponent(text="🤖 Gemini 視覺 AI 辨識結果", weight="bold", size="md", color="#ffffff"),
+                                TextComponent(text=mode_zh, size="xs", color="#fde68a", margin="xs", wrap=True),
+                            ]),
+                            BoxComponent(layout="vertical", padding_all="lg", spacing="sm", contents=rows_ui),
+                        ])
+                    )
+                )
+                line_bot_api.push_message(MY_LINE_USER_ID, card)
+            except Exception as ex:
+                line_bot_api.push_message(MY_LINE_USER_ID, TextSendMessage(text=f"⚠️ 辨識過程發生異常：{ex}"))
+
+        threading.Thread(target=_async_stock_vision, daemon=True).start()
+        return
+
     msg_type_str = "照片" if isinstance(event.message, ImageMessage) else "影片"
 
     # 先立即以 200 OK 回覆用戶，防止 LINE 伺服器因等待而觸發 5~7 次連鎖重送！
