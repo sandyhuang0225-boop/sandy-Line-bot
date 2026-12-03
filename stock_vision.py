@@ -123,6 +123,23 @@ def pop_pending_batch(bid):
     return batch
 
 
+def pop_all_pending_batches():
+    """一次取出並清空所有待確認的 LINE 截圖批次（解決多張卡片不知道點過哪張的痛點）"""
+    st = _load_state()
+    now = time.time()
+    valid = [v for v in st["batches"].values() if now - v.get("ts", 0) <= 1800]
+    st["batches"] = {}
+    _save_state(st)
+    return valid
+
+
+def count_pending_items():
+    st = _load_state()
+    now = time.time()
+    batches = [v for v in st["batches"].values() if now - v.get("ts", 0) <= 1800]
+    return len(batches), sum(len(b.get("items", [])) for b in batches)
+
+
 # ==================== Gemini 視覺 AI 辨識券商截圖 ====================
 def parse_broker_screenshot(image_bytes, mime_type="image/jpeg", existing_realized=None):
     """
@@ -232,8 +249,8 @@ def parse_broker_screenshot(image_bytes, mime_type="image/jpeg", existing_realiz
                     net_p = round(clean_num(it.get("net_profit", sell_amt - buy_cost)), 2)
                     if shares <= 0 and buy_cost == 0 and net_p == 0:
                         continue
-                    # 過濾 AI 誤把「買進明細」當成 sell_amount=0、net_profit=-buy_cost (-100%虧損) 的假賣出
-                    if sell_amt == 0 and buy_cost > 0 and abs(net_p + buy_cost) <= 5:
+                    # 過濾 AI 誤把「買進明細」當成賣出（真實賣出必有 sell_amount > 0）
+                    if sell_amt <= 0 and buy_cost > 0:
                         continue
                     sig = (dt, code or name, shares, int(round(net_p / 10.0)))
                     clean_items.append({

@@ -6101,11 +6101,66 @@ def handle_message(event):
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 已關閉券商截圖記帳模式，恢復一般模式。"))
             return
 
+        if text in ["確認寫入全部股票", "全部寫入股票"]:
+            batches = stock_vision.pop_all_pending_batches()
+            if not batches:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 目前沒有待寫入的暫存卡片（可能已經全部寫入完成囉！）。"))
+                return
+            ws_real = get_worksheet("股票已實現損益")
+            ws_hold = get_worksheet("台股持股與股息")
+            existing_trades = stock_vision.load_realized_trades(ws_real).get("trades", [])
+            existing_sigs = {
+                (
+                    str(er.get("date", "")).strip(),
+                    stock_vision.normalize_code(er.get("code", "")) or str(er.get("name", "")).strip(),
+                    int(round(stock_vision.clean_num(er.get("shares", 0)))),
+                    int(round(stock_vision.clean_num(er.get("net_profit", 0)) / 10.0)),
+                )
+                for er in existing_trades
+            }
+            real_to_add = []
+            hold_to_add = []
+            skipped_dup = 0
+            for b in batches:
+                if b["mode"] == "holdings":
+                    hold_to_add.extend(b.get("items", []))
+                else:
+                    for it in b.get("items", []):
+                        sig = (
+                            str(it.get("date", "")).strip(),
+                            stock_vision.normalize_code(it.get("code", "")) or str(it.get("name", "")).strip(),
+                            int(round(stock_vision.clean_num(it.get("shares", 0)))),
+                            int(round(stock_vision.clean_num(it.get("net_profit", 0)) / 10.0)),
+                        )
+                        if sig in existing_sigs:
+                            skipped_dup += 1
+                        else:
+                            existing_sigs.add(sig)
+                            it["broker"] = b.get("broker", "LINE截圖AI")
+                            real_to_add.append(it)
+            msg_lines = []
+            if real_to_add:
+                res = stock_vision.commit_realized_records(ws_real, real_to_add, default_broker="LINE截圖AI")
+                names_str = "、".join(f"{x['name']}({x['net_profit']:+,.0f})" for x in real_to_add[:8])
+                if len(real_to_add) > 8:
+                    names_str += f" 等共 {len(real_to_add)} 筆"
+                summary_after = stock_vision.load_realized_trades(ws_real)
+                msg_lines.append(f"🎉 已一次寫入《股票已實現損益》{res['added_count']} 筆（本次 {res['total_profit_fmt']} 元）！\n明細：{names_str}\n📊 目前 {summary_after['year']} 年累計已實現：{summary_after['year_profit_fmt']} 元（共 {summary_after['trade_count']} 筆）")
+            if hold_to_add:
+                res_h = stock_vision.commit_holdings_updates(ws_hold, hold_to_add)
+                msg_lines.append(f"✅ 已更新《台股持股與股息》：更新 {res_h.get('updated_count',0)} 檔、新增 {res_h.get('added_count',0)} 檔")
+            if skipped_dup:
+                msg_lines.append(f"🛡️ 已自動跳過 {skipped_dup} 筆重複資料，絕不重複記帳！")
+            if not msg_lines:
+                msg_lines.append("✅ 所有截圖裡的交易都已經記過囉（0 筆新資料），不會重複寫入！")
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="\n\n".join(msg_lines)))
+            return
+
         if text.startswith("確認寫入股票|"):
             bid = text.split("|", 1)[1].strip()
             batch = stock_vision.pop_pending_batch(bid)
             if not batch:
-                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="⚠️ 這批辨識暫存已寫入過或超過 30 分鐘已過期，請重新傳送截圖。"))
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 這張卡片您剛剛已經確認寫入過囉（或已過期），不會重複入帳！"))
                 return
             if batch["mode"] == "holdings":
                 res = stock_vision.commit_holdings_updates(get_worksheet("台股持股與股息"), batch["items"])
@@ -6114,15 +6169,42 @@ def handle_message(event):
                 else:
                     msg = f"⚠️ 寫入失敗：{res.get('error')}"
             else:
-                # 跳過疑似重複的項目（只寫入新筆）
-                fresh = [x for x in batch["items"] if not x.get("is_duplicate")]
+                ws_real = get_worksheet("股票已實現損益")
+                existing_trades = stock_vision.load_realized_trades(ws_real).get("trades", [])
+                existing_sigs = {
+                    (
+                        str(er.get("date", "")).strip(),
+                        stock_vision.normalize_code(er.get("code", "")) or str(er.get("name", "")).strip(),
+                        int(round(stock_vision.clean_num(er.get("shares", 0)))),
+                        int(round(stock_vision.clean_num(er.get("net_profit", 0)) / 10.0)),
+                    )
+                    for er in existing_trades
+                }
+                fresh = []
+                for it in batch["items"]:
+                    sig = (
+                        str(it.get("date", "")).strip(),
+                        stock_vision.normalize_code(it.get("code", "")) or str(it.get("name", "")).strip(),
+                        int(round(stock_vision.clean_num(it.get("shares", 0)))),
+                        int(round(stock_vision.clean_num(it.get("net_profit", 0)) / 10.0)),
+                    )
+                    if sig not in existing_sigs:
+                        existing_sigs.add(sig)
+                        fresh.append(it)
                 if not fresh:
-                    fresh = batch["items"]
-                res = stock_vision.commit_realized_records(get_worksheet("股票已實現損益"), fresh, default_broker=batch.get("broker", "LINE截圖AI"))
-                if res.get("ok"):
-                    msg = f"🎉 已成功寫入《股票已實現損益》！\n• 本次新增：{res['added_count']} 筆\n• 本次合計淨損益：{res['total_profit_fmt']} 元\n\n《資產總覽》與《總裁月報》已自動同步！"
+                    msg = "🛡️ 這張卡片裡的紀錄都已經在《股票已實現損益》裡囉（0 筆新資料），已自動擋下不重複寫入！"
                 else:
-                    msg = f"⚠️ 寫入失敗：{res.get('error')}"
+                    res = stock_vision.commit_realized_records(ws_real, fresh, default_broker=batch.get("broker", "LINE截圖AI"))
+                    if res.get("ok"):
+                        names_str = "、".join(f"{x['name']}({x['net_profit']:+,.0f})" for x in fresh[:6])
+                        summary_after = stock_vision.load_realized_trades(ws_real)
+                        msg = (
+                            f"🎉 已成功寫入《股票已實現損益》{res['added_count']} 筆（本次 {res['total_profit_fmt']} 元）！\n"
+                            f"• 寫入標的：{names_str}\n"
+                            f"• 📊 目前 {summary_after['year']} 年累計已實現：{summary_after['year_profit_fmt']} 元（共 {summary_after['trade_count']} 筆）"
+                        )
+                    else:
+                        msg = f"⚠️ 寫入失敗：{res.get('error')}"
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
             return
 
@@ -6635,14 +6717,19 @@ def handle_media_message(event):
                         ))
                 if len(items) > 12:
                     rows_ui.append(TextComponent(text=f"... 另有 {len(items)-12} 筆", size="xxs", color="#94a3b8"))
+                pend_cards, pend_items = stock_vision.count_pending_items()
                 rows_ui.extend([
                     SeparatorComponent(margin="md"),
                     ButtonComponent(
-                        action=MessageAction(label="✅ 確認寫入 Google 試算表", text=f"確認寫入股票|{bid}"),
-                        style="primary", color="#10b981", height="sm"
+                        action=MessageAction(label=f"🚀 全部待確認一次寫入（共{pend_cards}張圖）", text="確認寫入全部股票"),
+                        style="primary", color="#7c3aed", height="sm"
                     ),
                     ButtonComponent(
-                        action=MessageAction(label="❌ 取消不寫入", text=f"取消寫入股票|{bid}"),
+                        action=MessageAction(label="✅ 只寫入這一張", text=f"確認寫入股票|{bid}"),
+                        style="primary", color="#10b981", height="sm", margin="sm"
+                    ),
+                    ButtonComponent(
+                        action=MessageAction(label="❌ 取消這一張", text=f"取消寫入股票|{bid}"),
                         style="secondary", height="sm", margin="sm"
                     ),
                 ])
