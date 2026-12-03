@@ -157,7 +157,7 @@ VAULT_HTML = """<!DOCTYPE html>
 <div class="wrap">
   <div class="brand-bar">
     <div style="display:flex;align-items:center;gap:8px;">
-      <img src="/family/avatar.jpg" alt="迎力小宇宙" style="width:36px;height:36px;border-radius:50%;border:2px solid #fbbf24;object-fit:cover;">
+      <img src="/family/avatar.jpg?v=2" alt="迎力小宇宙" style="width:36px;height:36px;border-radius:50%;border:2px solid #fbbf24;object-fit:cover;">
       <div class="brand-title">✨ {{ brand }}</div>
     </div>
     <span class="badge">💰 {{ member }}的專屬金庫</span>
@@ -793,7 +793,7 @@ CHARTER_HTML = """<!DOCTYPE html>
   </div>
 
   <div class="card card-gold" style="text-align:center;">
-    <img src="/family/avatar.jpg" alt="迎力(營利)小宇宙" style="width:116px;height:116px;border-radius:50%;border:3px solid #fde68a;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,0.4);margin-bottom:10px;">
+    <img src="/family/avatar.jpg?v=2" alt="迎力(營利)小宇宙" style="width:116px;height:116px;border-radius:50%;border:3px solid #fde68a;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,0.4);margin-bottom:10px;">
     <div style="font-size:20px;font-weight:900;color:#fde68a;margin-bottom:8px;">💛 寫給迎昕與力宇的話</div>
     <div class="muted" style="color:#f1f5f9;font-size:13.5px;line-height:1.75;text-align:left;">
       這個「迎力(營利)小宇宙」，是媽媽 Sandy 為我們一家三口打造的成長基地。
