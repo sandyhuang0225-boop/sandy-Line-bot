@@ -408,7 +408,7 @@ def analyze_family_receipt(image_bytes):
             }],
             "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"}
         }
-        for model in ["gemini-2.0-flash", "gemini-1.5-flash"]:
+        for model in ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"]:
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
                 req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
