@@ -280,19 +280,88 @@ def load_holdings(member_filter=None):
     return items
 
 
-def summarize_holdings(holdings):
+def load_child_profits(member_filter=None):
+    """讀取《小宇宙_子女已實現與配息紀錄》：媽媽代管已實現賣股戰績＋ETF 配息紀錄"""
+    ws = get_ws("小宇宙_子女已實現與配息紀錄")
+    realized_list = []
+    dividend_list = []
+    realized_profit = 0
+    realized_cost = 0
+    etf_dividend = 0
+    if ws:
+        try:
+            for r in ws.get_all_values()[1:]:
+                if len(r) < 8 or not r[1].strip():
+                    continue
+                r = r + [""] * (10 - len(r))
+                m = r[1].strip()
+                if member_filter and m != member_filter:
+                    continue
+                rec_type = r[2].strip()
+                code = r[3].strip()
+                name = r[4].strip() or code
+                shares = parse_int(r[5], 0)
+                cost = parse_int(r[6], 0)
+                amt = parse_int(r[7], 0)
+                roi_val = round((amt / cost) * 100, 1) if cost > 0 else 0.0
+                item = {
+                    "date": r[0].strip(),
+                    "member": m,
+                    "type": rec_type,
+                    "code": code,
+                    "name": name,
+                    "shares": shares,
+                    "cost": cost,
+                    "amount": amt,
+                    "roi_pct": roi_val,
+                    "note": r[9].strip(),
+                }
+                if "配息" in rec_type or "股息" in rec_type:
+                    etf_dividend += amt
+                    dividend_list.append(item)
+                else:
+                    realized_profit += amt
+                    realized_cost += cost
+                    realized_list.append(item)
+        except Exception as e:
+            logger.error(f"[Family] load_child_profits error: {e}")
+    realized_list.sort(key=lambda x: x["date"], reverse=True)
+    dividend_list.sort(key=lambda x: x["date"], reverse=True)
+    realized_roi_pct = round((realized_profit / realized_cost) * 100, 1) if realized_cost > 0 else 0.0
+    return {
+        "realized_profit": realized_profit,
+        "realized_cost": realized_cost,
+        "realized_roi_pct": realized_roi_pct,
+        "etf_dividend": etf_dividend,
+        "realized_list": realized_list,
+        "dividend_list": dividend_list,
+    }
+
+
+def summarize_holdings(holdings, profits=None):
+    profits = profits or {}
     stock_val = sum(h["value"] for h in holdings if h["ticker"] != "CASH")
     cash_val = sum(h["value"] for h in holdings if h["ticker"] == "CASH")
     total_val = stock_val + cash_val
     total_cost = sum(h["cost"] for h in holdings)
-    total_div = sum(h["div"] for h in holdings)
-    total_gain = (total_val - total_cost) + total_div
+    unrealized_gain = total_val - total_cost
+    realized_profit = parse_int(profits.get("realized_profit", 0), 0)
+    realized_cost = parse_int(profits.get("realized_cost", 0), 0)
+    realized_roi_pct = float(profits.get("realized_roi_pct", 0.0) or 0.0)
+    etf_div = parse_int(profits.get("etf_dividend", 0), 0)
+    total_div = sum(h["div"] for h in holdings) + etf_div
+    total_gain = unrealized_gain + realized_profit + total_div
     roi_pct = round((total_gain / total_cost) * 100, 1) if total_cost > 0 else 0.0
     return {
         "stock_value": stock_val,
         "cash_value": cash_val,
         "total_value": total_val,
         "total_cost": total_cost,
+        "unrealized_gain": unrealized_gain,
+        "realized_profit": realized_profit,
+        "realized_cost": realized_cost,
+        "realized_roi_pct": realized_roi_pct,
+        "etf_dividend": etf_div,
         "total_div": total_div,
         "total_gain": total_gain,
         "roi_pct": roi_pct,
@@ -501,18 +570,18 @@ def build_welcome_binding_card():
 def build_vault_card(role):
     cfg = load_config()
     if role == "Sandy":
-        h_yx = summarize_holdings(load_holdings("迎昕"))
-        h_ly = summarize_holdings(load_holdings("力宇"))
+        h_yx = summarize_holdings(load_holdings("迎昕"), load_child_profits("迎昕"))
+        h_ly = summarize_holdings(load_holdings("力宇"), load_child_profits("力宇"))
         return make_card(
             "迎力(盈利)小宇宙｜兩姐弟金庫總覽",
             "💰 媽媽總覽：兩姐弟即時金庫",
             "#1E1B4B",
             [
                 ("👩 迎昕總資產", f"NT$ {h_yx['total_value']:,}", "#0F172A"),
-                ("   損益＋股息", f"{'+' if h_yx['total_gain']>=0 else ''}{h_yx['total_gain']:,} ({h_yx['roi_pct']}%)", "#059669" if h_yx["total_gain"] >= 0 else "#E11D48"),
+                ("   代管總獲利", f"{'+' if h_yx['total_gain']>=0 else ''}{h_yx['total_gain']:,} ({h_yx['roi_pct']}%)", "#059669" if h_yx["total_gain"] >= 0 else "#E11D48"),
                 ("---", "", ""),
                 ("🧑 力宇總資產", f"NT$ {h_ly['total_value']:,}", "#0F172A"),
-                ("   損益＋股息", f"{'+' if h_ly['total_gain']>=0 else ''}{h_ly['total_gain']:,} ({h_ly['roi_pct']}%)", "#059669" if h_ly["total_gain"] >= 0 else "#E11D48"),
+                ("   代管總獲利", f"{'+' if h_ly['total_gain']>=0 else ''}{h_ly['total_gain']:,} ({h_ly['roi_pct']}%)", "#059669" if h_ly["total_gain"] >= 0 else "#E11D48"),
                 ("   起跑定期定額", f"已完成 {cfg['dca_done']}/{cfg['dca_total']} 期（每月$18,000）", "#D97706"),
             ],
             [
@@ -521,7 +590,7 @@ def build_vault_card(role):
             ]
         )
     target = role if role in ("迎昕", "力宇") else "迎昕"
-    s = summarize_holdings(load_holdings(target))
+    s = summarize_holdings(load_holdings(target), load_child_profits(target))
     extra_row = (
         ("🎓 成年起跑支持", "大學4年全額支持中", "#0284C7")
         if target == "迎昕"
@@ -534,10 +603,11 @@ def build_vault_card(role):
         [
             ("💎 證券戶總資產", f"NT$ {s['total_value']:,}", "#D97706"),
             ("📦 股票／現金", f"${s['stock_value']:,} ／ ${s['cash_value']:,}", "#334155"),
-            ("📈 損益＋股息", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,} ({s['roi_pct']}%)", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
+            ("🏆 媽媽代管總獲利", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,} ({s['roi_pct']}%)", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
+            ("💰 已實現／ETF配息", f"{'+' if s['realized_profit']>=0 else ''}${s['realized_profit']:,} ／ +${s['total_div']:,}", "#7C3AED"),
             extra_row,
             ("---", "", ""),
-            ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看持股明細與 30 歲複利魔法曲線！", "#475569"),
+            ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看持股、賣股戰績與 ETF 配息明細！", "#475569"),
         ],
         [
             {"type": "uri", "label": "✨ 展開我的金庫與複利成長圖", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote(target)}", "color": "#D97706"},
@@ -972,13 +1042,15 @@ def page_vault():
     if member not in ("迎昕", "力宇"):
         member = "迎昕"
     holdings = load_holdings(member)
-    summary = summarize_holdings(holdings)
+    profits = load_child_profits(member)
+    summary = summarize_holdings(holdings, profits)
     return render_template_string(
         VAULT_HTML,
         brand=cfg["brand"],
         cfg=cfg,
         member=member,
         holdings=holdings,
+        profits=profits,
         summary=summary,
         is_mom=is_mom,
         admin_key=ADMIN_KEY if is_mom else "",
@@ -1211,3 +1283,36 @@ def api_mom_approve_learning():
             )
             return jsonify({"ok": True})
     return jsonify({"ok": False, "error": "找不到申請紀錄"}), 404
+
+
+@family_bp.route("/api/mom_add_child_profit", methods=["POST"])
+def api_mom_add_child_profit():
+    """媽媽一鍵新增孩子的『賣股已實現獲利』或『ETF 配息』紀錄"""
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "迎昕")).strip()
+    rec_type = str(d.get("type", "賣股已實現")).strip()
+    dt = str(d.get("date", tw_today())).strip() or tw_today()
+    code = str(d.get("code", "")).strip()
+    name = str(d.get("name", "")).strip() or code
+    shares = parse_int(d.get("shares", 0), 0)
+    cost = parse_int(d.get("cost", 0), 0)
+    amount = parse_int(d.get("amount", 0), 0)
+    note = str(d.get("note", "")).strip()
+    if not name or amount == 0:
+        return jsonify({"ok": False, "error": "請填寫標的名稱與金額"}), 400
+    ws = get_ws("小宇宙_子女已實現與配息紀錄")
+    if not ws:
+        return jsonify({"ok": False, "error": "找不到小宇宙_子女已實現與配息紀錄分頁"}), 500
+    rows = ws.get_all_values()
+    next_r = 2
+    for idx in range(1, len(rows)):
+        if len(rows[idx]) >= 5 and rows[idx][4].strip():
+            next_r = idx + 2
+    ws.update(
+        range_name=f"A{next_r}:J{next_r}",
+        values=[[dt, member, rec_type, f"'{code}" if code else "", name, shares, cost, amount, f'=IF(OR(G{next_r}="",G{next_r}=0,H{next_r}=""),"",H{next_r}/G{next_r})', note]],
+        value_input_option="USER_ENTERED"
+    )
+    return jsonify({"ok": True, "row": next_r})

@@ -187,11 +187,29 @@ VAULT_HTML = """<!DOCTYPE html>
         <div class="mini-val">NT$ {{ "{:,}".format(summary.total_cost) }}</div>
       </div>
       <div class="mini-box">
-        <div class="mini-label">未實現損益＋股息</div>
+        <div class="mini-label">🏆 媽媽代管總獲利</div>
         <div class="mini-val {% if summary.total_gain >= 0 %}pos{% else %}neg{% endif %}">
           {% if summary.total_gain >= 0 %}+{% endif %}{{ "{:,}".format(summary.total_gain) }}
           <span style="font-size:12px;">({{ summary.roi_pct }}%)</span>
         </div>
+      </div>
+    </div>
+    <div class="sub-grid-3">
+      <div class="mini-box">
+        <div class="mini-label">📈 帳面未實現</div>
+        <div class="mini-val {% if summary.unrealized_gain >= 0 %}pos{% else %}neg{% endif %}" style="font-size:14px;">
+          {% if summary.unrealized_gain >= 0 %}+{% endif %}{{ "{:,}".format(summary.unrealized_gain) }}
+        </div>
+      </div>
+      <div class="mini-box">
+        <div class="mini-label">💰 賣股已實現{% if summary.realized_cost > 0 %} ({{ summary.realized_roi_pct }}%){% endif %}</div>
+        <div class="mini-val {% if summary.realized_profit >= 0 %}pos{% else %}neg{% endif %}" style="font-size:14px;">
+          {% if summary.realized_profit >= 0 %}+{% endif %}{{ "{:,}".format(summary.realized_profit) }}
+        </div>
+      </div>
+      <div class="mini-box">
+        <div class="mini-label">🎁 ETF 累積配息</div>
+        <div class="mini-val gold-txt" style="font-size:14px;">+{{ "{:,}".format(summary.total_div) }}</div>
       </div>
     </div>
     <div class="muted" style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);color:#fef3c7;">
@@ -226,6 +244,56 @@ VAULT_HTML = """<!DOCTYPE html>
       </div>
     </div>
     {% endfor %}
+  </div>
+
+  <!-- 🏆 媽媽代管已實現賣股戰績 -->
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div class="sec-title" style="margin:0;">🏆 媽媽代管・賣股已實現戰績</div>
+      {% if profits and profits.realized_cost > 0 %}
+      <span class="badge badge-mint">報酬率 {{ profits.realized_roi_pct }}%</span>
+      {% endif %}
+    </div>
+    {% if profits and profits.realized_list %}
+      {% for p in profits.realized_list %}
+      <div class="row-item">
+        <div>
+          <div style="font-weight:800;font-size:14px;">{{ p.name }} <span class="muted" style="font-size:11px;">{{ p.code }}</span></div>
+          <div class="muted">{{ p.date }}｜{{ "{:,}".format(p.shares) }} 股{% if p.cost > 0 %}｜原本金 ${{ "{:,}".format(p.cost) }}{% endif %}</div>
+          {% if p.note %}<div class="muted" style="font-size:11px;color:#fbbf24;">※ {{ p.note }}</div>{% endif %}
+        </div>
+        <div style="text-align:right;">
+          <div class="{% if p.amount >= 0 %}pos{% else %}neg{% endif %}" style="font-weight:900;font-size:15px;">{% if p.amount >= 0 %}+{% endif %}${{ "{:,}".format(p.amount) }}</div>
+          {% if p.cost > 0 %}<div class="muted" style="font-size:11px;color:#6ee7b7;">{% if p.roi_pct >= 0 %}+{% endif %}{{ p.roi_pct }}%</div>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">目前尚未登記賣股已實現戰績，待媽媽匯入歷史操盤獲利後即會完整顯示 ✨</div>
+    {% endif %}
+  </div>
+
+  <!-- 🎁 ETF 配息入帳紀錄 -->
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <div class="sec-title" style="margin:0;">🎁 ETF 配息入帳紀錄（複利現金流）</div>
+      <span class="badge">累計 +${{ "{:,}".format(summary.total_div) }}</span>
+    </div>
+    {% if profits and profits.dividend_list %}
+      {% for dv in profits.dividend_list %}
+      <div class="row-item">
+        <div>
+          <div style="font-weight:800;font-size:14px;">{{ dv.name }} <span class="muted" style="font-size:11px;">{{ dv.code }}</span></div>
+          <div class="muted">{{ dv.date }}{% if dv.shares > 0 %}｜{{ "{:,}".format(dv.shares) }} 股{% endif %}{% if dv.note %}｜{{ dv.note }}{% endif %}</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="gold-txt" style="font-weight:900;font-size:15px;">+${{ "{:,}".format(dv.amount) }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">每次 ETF 配息入帳都會記錄在這裡，累積成源源不絕的被動現金流 🌱</div>
+    {% endif %}
   </div>
 
   <!-- 媽媽的公平起跑線 -->
@@ -985,6 +1053,48 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- 3b. 登記孩子賣股已實現獲利 / ETF 配息 -->
+  <div class="card">
+    <div class="sec-title">🏆 登記孩子「賣股已實現」或「ETF 配息」</div>
+    <div class="sub-grid">
+      <div>
+        <label class="fld-label">成員</label>
+        <select id="cpMember"><option value="迎昕">👩 迎昕</option><option value="力宇">🧑 力宇</option></select>
+      </div>
+      <div>
+        <label class="fld-label">類型</label>
+        <select id="cpType"><option value="賣股已實現">💰 賣股已實現</option><option value="ETF配息">🎁 ETF配息</option></select>
+      </div>
+    </div>
+    <div class="sub-grid">
+      <div>
+        <label class="fld-label">日期</label>
+        <input type="text" id="cpDate" placeholder="2026-10-15">
+      </div>
+      <div>
+        <label class="fld-label">標的名稱（或代號）</label>
+        <input type="text" id="cpName" placeholder="例如：0050 元大台灣50">
+      </div>
+    </div>
+    <div class="sub-grid-3">
+      <div>
+        <label class="fld-label">股數</label>
+        <input type="number" id="cpShares" placeholder="1000">
+      </div>
+      <div>
+        <label class="fld-label">原本金(選填)</label>
+        <input type="number" id="cpCost" placeholder="100000">
+      </div>
+      <div>
+        <label class="fld-label">獲利/配息金額</label>
+        <input type="number" id="cpAmt" placeholder="25000">
+      </div>
+    </div>
+    <label class="fld-label">備註</label>
+    <input type="text" id="cpNote" placeholder="例如：10月獲利了結 / 7月ETF配息">
+    <button class="btn" style="margin-top:10px;" onclick="addChildProfit()">✨ 新增至孩子金庫戰績表</button>
+  </div>
+
   <!-- 4. 待審核學習獎勵 -->
   <div class="card">
     <div class="sec-title">🏆 學習獎勵申請審核</div>
@@ -1054,6 +1164,26 @@ async function bumpDca(delta) {
   const d = await res.json();
   if (d.ok) { toast('✅ 已更新為第 ' + d.done + ' 期！'); setTimeout(() => location.reload(), 900); }
   else alert(d.error || '更新失敗');
+}
+async function addChildProfit() {
+  const payload = {
+    member: document.getElementById('cpMember').value,
+    type: document.getElementById('cpType').value,
+    date: document.getElementById('cpDate').value.trim(),
+    name: document.getElementById('cpName').value.trim(),
+    shares: parseInt(document.getElementById('cpShares').value, 10) || 0,
+    cost: parseInt(document.getElementById('cpCost').value, 10) || 0,
+    amount: parseInt(document.getElementById('cpAmt').value, 10) || 0,
+    note: document.getElementById('cpNote').value.trim(),
+  };
+  if (!payload.name || payload.amount === 0) { alert('請填寫標的名稱與金額'); return; }
+  const res = await fetch('/family/api/mom_add_child_profit?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const d = await res.json();
+  if (d.ok) { toast('🏆 已寫入孩子金庫戰績！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '寫入失敗');
 }
 async function approveLearning(id) {
   const amt = parseInt(document.getElementById('lrn_' + id).value, 10) || 0;
