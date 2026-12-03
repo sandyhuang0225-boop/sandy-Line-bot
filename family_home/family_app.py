@@ -6,8 +6,11 @@
 import os
 import re
 import json
+import time
+import uuid
 import base64
 import logging
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -20,6 +23,7 @@ from linebot.models import (
     FlexSendMessage, FollowEvent
 )
 import gspread
+import stock_vision
 
 from .templates import (
     VAULT_HTML, CALCULATOR_HTML, LEARNING_HTML,
@@ -30,6 +34,198 @@ TW_TZ = timezone(timedelta(hours=8))
 logger = logging.getLogger("family_home")
 
 family_bp = Blueprint("family_home", __name__)
+
+# ==================== 媽媽專屬子女券商截圖 AI 狀態（跨 Worker 共用檔）====================
+_CHILD_SV_FILE = os.path.join(tempfile.gettempdir(), "family_child_stock_vision_state.json")
+
+
+def _child_sv_load():
+    try:
+        if os.path.exists(_CHILD_SV_FILE):
+            with open(_CHILD_SV_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict):
+                    d.setdefault("mode", {})
+                    d.setdefault("batches", {})
+                    return d
+    except Exception:
+        pass
+    return {"mode": {}, "batches": {}}
+
+
+def _child_sv_save(d):
+    try:
+        tmp = f"{_CHILD_SV_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, _CHILD_SV_FILE)
+    except Exception as e:
+        logger.warning(f"[Family] Save child sv state failed: {e}")
+
+
+def _set_child_stock_mode(uid, member, ttl_sec=600):
+    st = _child_sv_load()
+    st["mode"][uid] = {"member": member, "until": time.time() + ttl_sec}
+    _child_sv_save(st)
+
+
+def _clear_child_stock_mode(uid):
+    st = _child_sv_load()
+    st["mode"].pop(uid, None)
+    _child_sv_save(st)
+
+
+def _get_child_stock_mode(uid):
+    st = _child_sv_load()
+    info = st["mode"].get(uid)
+    if info and info.get("until", 0) > time.time():
+        return info.get("member")
+    if uid in st["mode"]:
+        st["mode"].pop(uid, None)
+        _child_sv_save(st)
+    return None
+
+
+def _save_child_batch(member, mode, broker, items):
+    st = _child_sv_load()
+    now = time.time()
+    st["batches"] = {k: v for k, v in st["batches"].items() if now - v.get("ts", 0) <= 1800}
+    bid = uuid.uuid4().hex[:8]
+    st["batches"][bid] = {"ts": now, "member": member, "mode": mode, "broker": broker, "items": items}
+    _child_sv_save(st)
+    return bid, len(st["batches"])
+
+
+def _pop_child_batch(bid):
+    st = _child_sv_load()
+    b = st["batches"].pop(bid, None)
+    if b is not None:
+        _child_sv_save(st)
+    return b
+
+
+def _pop_all_child_batches():
+    st = _child_sv_load()
+    now = time.time()
+    valid = [v for v in st["batches"].values() if now - v.get("ts", 0) <= 1800]
+    st["batches"] = {}
+    _child_sv_save(st)
+    return valid
+
+
+def _commit_child_holdings(member, items):
+    ws = get_ws("小宇宙_子女金庫與持股")
+    if not ws:
+        return {"ok": False, "error": "找不到小宇宙_子女金庫與持股分頁"}
+    rows = ws.get_all_values()
+    code_to_row = {}
+    name_to_row = {}
+    for idx, r in enumerate(rows[1:], start=2):
+        if len(r) < 4 or r[0].strip() != member:
+            continue
+        tk = stock_vision.normalize_code(r[2].replace("TPE:", "").replace("TWO:", ""))
+        nm = r[3].strip()
+        if tk and tk != "CASH":
+            code_to_row[tk] = idx
+        if nm:
+            name_to_row[nm] = idx
+
+    updated, added = 0, 0
+    updates = []
+    next_row = len(rows) + 1
+    for it in items:
+        code = stock_vision.normalize_code(it.get("code", ""))
+        name = str(it.get("name", "")).strip() or code
+        shares = int(round(stock_vision.clean_num(it.get("shares", 0))))
+        avg_cost = stock_vision.clean_num(it.get("avg_cost", 0))
+        cur_p = stock_vision.clean_num(it.get("current_price", 0))
+        total_cost = int(round(shares * avg_cost)) if avg_cost > 0 else 0
+        if not name or shares <= 0:
+            continue
+        target_row = code_to_row.get(code) if code else None
+        if not target_row:
+            for ex_nm, ex_r in name_to_row.items():
+                if name in ex_nm or ex_nm in name:
+                    target_row = ex_r
+                    break
+        gf_ticker = f"TPE:{code}" if code else ""
+        price_formula = f'=IFERROR(GOOGLEFINANCE("{gf_ticker}","price"),{cur_p or avg_cost or 0})' if gf_ticker else (cur_p or avg_cost or 0)
+        if target_row:
+            updates.append({"range": f"E{target_row}:F{target_row}", "values": [[shares, total_cost if total_cost > 0 else ""]]})
+            if cur_p > 0:
+                updates.append({"range": f"G{target_row}", "values": [[price_formula]]})
+            updates.append({"range": f"J{target_row}", "values": [[f"媽媽已於 {tw_today()} 以AI截圖更新實際持股"]]})
+            updated += 1
+        else:
+            r = next_row
+            next_row += 1
+            cat = "紅包ETF持股" if (it.get("asset_type") == "ETF" or code.startswith("00")) else "紅包股票持股"
+            updates.append({
+                "range": f"A{r}:J{r}",
+                "values": [[
+                    member, cat, gf_ticker or code, name, shares, total_cost,
+                    price_formula, f"=E{r}*G{r}", 0, f"媽媽於 {tw_today()} 以AI截圖新增"
+                ]]
+            })
+            added += 1
+    if updates:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    return {"ok": True, "updated": updated, "added": added}
+
+
+def _commit_child_realized(member, items, broker="AI截圖"):
+    ws = get_ws("小宇宙_子女已實現與配息紀錄")
+    if not ws:
+        return {"ok": False, "error": "找不到小宇宙_子女已實現與配息紀錄分頁"}
+    rows = ws.get_all_values()
+    existing_sigs = set()
+    next_row = 2
+    for idx in range(1, len(rows)):
+        r = rows[idx]
+        if len(r) >= 8 and r[1].strip():
+            next_row = idx + 2
+            if r[1].strip() == member:
+                existing_sigs.add((
+                    r[0].strip(),
+                    stock_vision.normalize_code(r[3]) or r[4].strip(),
+                    int(round(stock_vision.clean_num(r[5], 0))),
+                    int(round(stock_vision.clean_num(r[7], 0) / 10.0)),
+                ))
+    updates = []
+    added, skipped = 0, 0
+    total_profit = 0
+    names = []
+    for it in items:
+        dt = str(it.get("date", tw_today())).strip() or tw_today()
+        code = stock_vision.normalize_code(it.get("code", ""))
+        name = str(it.get("name", "")).strip() or code
+        shares = int(round(stock_vision.clean_num(it.get("shares", 0))))
+        cost = int(round(stock_vision.clean_num(it.get("buy_cost", 0))))
+        net_p = int(round(stock_vision.clean_num(it.get("net_profit", 0))))
+        if not name:
+            continue
+        sig = (dt, code or name, shares, int(round(net_p / 10.0)))
+        if sig in existing_sigs:
+            skipped += 1
+            continue
+        existing_sigs.add(sig)
+        r = next_row + added
+        note = str(it.get("note", "")).strip() or f"媽媽代管操作（{broker}）"
+        updates.append({
+            "range": f"A{r}:J{r}",
+            "values": [[
+                dt, member, "賣股已實現", f"'{code}" if code else "", name,
+                shares, cost, net_p,
+                f'=IF(OR(G{r}="",G{r}=0,H{r}=""),"",H{r}/G{r})',
+                note
+            ]]
+        })
+        added += 1
+        total_profit += net_p
+        names.append(f"{name}({net_p:+,})")
+    if updates:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    return {"ok": True, "added": added, "skipped": skipped, "total_profit": total_profit, "names": names}
 
 # ==================== 環境設定 ====================
 FAMILY_LINE_ACCESS_TOKEN = os.environ.get(
@@ -774,6 +970,61 @@ def on_image(event):
         return
     uid = event.source.user_id
     role = load_bindings().get(uid, "家人")
+
+    # 📸 若媽媽 Sandy 已開啟「記迎昕股票／記力宇股票」模式，優先以 Gemini Vision 辨識券商截圖！
+    target_child = _get_child_stock_mode(uid) if role == "Sandy" else None
+    if target_child:
+        try:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(
+                text=f"🤖 Gemini 視覺 AI 正在判讀【{target_child}】的券商截圖，約 3–5 秒後回傳確認卡片..."
+            ))
+        except Exception as re_err:
+            logger.error(f"[Family] Reply child stock vision err: {re_err}")
+
+        def _async_child_vision():
+            try:
+                content = line_bot_api.get_message_content(event.message.id)
+                img_bytes = b"".join(content.iter_content())
+                prof = load_child_profits(target_child)
+                existing_r = [
+                    {"date": x["date"], "code": x["code"], "name": x["name"], "shares": x["shares"], "net_profit": x["amount"]}
+                    for x in prof.get("realized_list", [])
+                ]
+                res = stock_vision.parse_broker_screenshot(img_bytes, mime_type="image/jpeg", existing_realized=existing_r)
+                if not res.get("ok"):
+                    line_bot_api.push_message(uid, TextSendMessage(text=f"⚠️ 【{target_child}】券商截圖辨識失敗：\n{res.get('error')}"))
+                    return
+                mode = res["mode"]
+                broker = res.get("broker", "券商App截圖")
+                items = res["items"]
+                bid, pend_cnt = _save_child_batch(target_child, mode, broker, items)
+                mode_zh = f"【{target_child}】賣股已實現戰績 →《子女已實現與配息紀錄》" if mode == "realized" else f"【{target_child}】現有庫存更新 →《子女金庫與持股》"
+                body_rows = [("", f"來源：{broker}（共 {len(items)} 筆）", "#64748B"), ("---", "", "")]
+                for it in items[:10]:
+                    if mode == "realized":
+                        dup = "⚠️重複 " if it.get("is_duplicate") else ""
+                        pv = int(round(it.get("net_profit", 0)))
+                        body_rows.append((f"{dup}{it.get('name')} ({it.get('shares',0):,}股)", f"{pv:+,} 元", "#059669" if pv >= 0 else "#E11D48"))
+                    else:
+                        body_rows.append((f"{it.get('name')} ({it.get('shares',0):,}股)", f"均價 {it.get('avg_cost',0):,.2f}", "#0F172A"))
+                card = make_card(
+                    f"{target_child}券商截圖辨識結果",
+                    f"🤖 {mode_zh}",
+                    "#4C1D95",
+                    body_rows,
+                    [
+                        {"type": "message", "label": f"🚀 全部待確認一次寫入（共{pend_cnt}張圖）", "text": "小宇宙確認寫入全部", "color": "#7C3AED"},
+                        {"type": "message", "label": "✅ 只寫入這一張", "text": f"小宇宙確認寫入|{bid}", "color": "#059669"},
+                        {"type": "message", "label": "❌ 取消這一張", "text": f"小宇宙取消寫入|{bid}", "style": "secondary", "color": "#E2E8F0"},
+                    ]
+                )
+                line_bot_api.push_message(uid, card)
+            except Exception as ex:
+                line_bot_api.push_message(uid, TextSendMessage(text=f"⚠️ 辨識異常：{ex}"))
+
+        threading.Thread(target=_async_child_vision, daemon=True).start()
+        return
+
     try:
         content = line_bot_api.get_message_content(event.message.id)
         img_bytes = b"".join(content.iter_content())
@@ -899,7 +1150,74 @@ def on_text(event):
         line_bot_api.reply_message(event.reply_token, build_charter_card())
         return
 
-    # 3. 媽媽限定指令：秘密存摺 / 確認家用
+    # 3. 媽媽限定指令：秘密存摺 / 確認家用 / 孩子券商截圖 AI 記帳
+    if role == "Sandy" and any(k in txt for k in ("記迎昕股票", "记迎昕股票", "迎昕股票", "記迎昕", "記力宇股票", "记力宇股票", "力宇股票", "記力宇")):
+        target_child = "力宇" if "力宇" in txt else "迎昕"
+        _set_child_stock_mode(uid, target_child, ttl_sec=600)
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(
+                text=f"📸 已開啟【{target_child} 券商截圖 AI 記帳模式】（10 分鐘有效）！\n\n"
+                     f"請直接把 {target_child} 帳戶的「庫存損益」或「已實現損益」截圖傳給我（可連傳多張）：\n"
+                     f"• 傳完後滑到最後一張卡片點「🚀 全部待確認一次寫入」即可自動去重一次入帳！\n"
+                     f"• 要切換對象可輸入「記力宇股票」或「記迎昕股票」，結束請輸入「退出記股票」（平時傳全聯收據不受影響）"
+            )
+        )
+        return
+
+    if role == "Sandy" and txt in ("退出記股票", "取消記股票", "結束記股票"):
+        _clear_child_stock_mode(uid)
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 已關閉孩子券商截圖模式，恢復一般收據拍照記帳模式。"))
+        return
+
+    if role == "Sandy" and txt == "小宇宙確認寫入全部":
+        batches = _pop_all_child_batches()
+        if not batches:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 目前沒有待確認的截圖卡片（已全部寫入囉！）。"))
+            return
+        lines = []
+        for b in batches:
+            m_name = b["member"]
+            if b["mode"] == "holdings":
+                res = _commit_child_holdings(m_name, b["items"])
+                if res.get("ok"):
+                    lines.append(f"📦 【{m_name}】持股更新：更新 {res['updated']} 檔、新增 {res['added']} 檔")
+            else:
+                res = _commit_child_realized(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
+                if res.get("ok"):
+                    if res["added"] > 0:
+                        lines.append(f"🏆 【{m_name}】賣股已實現：新增 {res['added']} 筆（{res['total_profit']:+,} 元）｜{'、'.join(res['names'][:6])}")
+                    if res["skipped"] > 0:
+                        lines.append(f"🛡️ 【{m_name}】自動跳過 {res['skipped']} 筆重複")
+        msg = "\n".join(lines) if lines else "✅ 所有截圖皆已記過（0 筆新資料）！"
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg + "\n\n✨ 打開「我的成長金庫」就能看到最新戰績！"))
+        return
+
+    if role == "Sandy" and txt.startswith("小宇宙確認寫入|"):
+        bid = txt.split("|", 1)[1].strip()
+        b = _pop_child_batch(bid)
+        if not b:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✅ 這張卡片已經寫入過囉（不會重複記帳）！"))
+            return
+        m_name = b["member"]
+        if b["mode"] == "holdings":
+            res = _commit_child_holdings(m_name, b["items"])
+            msg = f"📦 已更新【{m_name}】持股：更新 {res.get('updated',0)} 檔、新增 {res.get('added',0)} 檔！"
+        else:
+            res = _commit_child_realized(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
+            if res.get("added", 0) == 0:
+                msg = f"🛡️ 【{m_name}】這張卡片的紀錄都已記過囉，不會重複寫入！"
+            else:
+                msg = f"🏆 已寫入【{m_name}】賣股已實現 {res['added']} 筆（{res['total_profit']:+,} 元）：{'、'.join(res['names'][:6])}"
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
+        return
+
+    if role == "Sandy" and txt.startswith("小宇宙取消寫入|"):
+        bid = txt.split("|", 1)[1].strip()
+        _pop_child_batch(bid)
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="🗑️ 已取消此張截圖寫入。"))
+        return
+
     if any(k in txt for k in ("秘密存摺", "隱藏帳本", "媽媽後台")):
         if role != "Sandy":
             line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✨ 請點選下方六格圖文選單使用迎力(盈利)小宇宙功能喔！"))
@@ -1316,3 +1634,56 @@ def api_mom_add_child_profit():
         value_input_option="USER_ENTERED"
     )
     return jsonify({"ok": True, "row": next_r})
+
+
+@family_bp.route("/api/mom_vision_parse", methods=["POST"])
+def api_mom_vision_parse():
+    """媽媽總控台：Gemini 視覺 AI 辨識孩子（迎昕/力宇）券商截圖"""
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    member = request.form.get("member", "迎昕").strip()
+    files = request.files.getlist("images")
+    if not files:
+        return jsonify({"ok": False, "error": "請選擇至少 1 張截圖"}), 400
+    prof = load_child_profits(member)
+    existing_r = [
+        {"date": x["date"], "code": x["code"], "name": x["name"], "shares": x["shares"], "net_profit": x["amount"]}
+        for x in prof.get("realized_list", [])
+    ]
+    merged, errors = [], []
+    mode, broker = None, "券商App截圖"
+    for f in files:
+        b = f.read()
+        if not b:
+            continue
+        res = stock_vision.parse_broker_screenshot(b, mime_type=f.mimetype or "image/jpeg", existing_realized=existing_r)
+        if res.get("ok"):
+            if not mode:
+                mode = res["mode"]
+            if res.get("broker"):
+                broker = res["broker"]
+            merged.extend(res.get("items", []))
+        else:
+            errors.append(res.get("error", "辨識失敗"))
+    if not merged:
+        return jsonify({"ok": False, "error": "；".join(errors) or "未辨識到股票明細"}), 400
+    return jsonify({"ok": True, "member": member, "mode": mode or "realized", "broker": broker, "items": merged})
+
+
+@family_bp.route("/api/mom_vision_commit", methods=["POST"])
+def api_mom_vision_commit():
+    """媽媽總控台：確認寫入孩子券商截圖辨識結果"""
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "迎昕")).strip()
+    mode = str(d.get("mode", "realized")).strip()
+    broker = str(d.get("broker", "AI截圖")).strip()
+    items = d.get("items") or []
+    if not items:
+        return jsonify({"ok": False, "error": "沒有可寫入項目"}), 400
+    if mode == "holdings":
+        res = _commit_child_holdings(member, items)
+    else:
+        res = _commit_child_realized(member, items, broker=broker)
+    return jsonify(res), (200 if res.get("ok") else 500)

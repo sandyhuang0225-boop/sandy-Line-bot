@@ -1053,9 +1053,28 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 3b. 登記孩子賣股已實現獲利 / ETF 配息 -->
+  <!-- 3b. 孩子券商截圖 Gemini 視覺 AI 批次匯入 -->
+  <div class="card" style="border-color:rgba(167,139,250,0.45);background:linear-gradient(135deg,rgba(124,58,237,0.16),rgba(30,41,59,0.94));">
+    <div class="sec-title" style="color:#ddd6fe;">📸 孩子券商截圖 Gemini 視覺 AI 批次匯入</div>
+    <div class="muted" style="margin-bottom:10px;">
+      選好孩子後可一次勾選多張券商「庫存損益」或「已實現損益」截圖，AI 逐張辨識、自動去重，核對完 1 次寫入！
+    </div>
+    <label class="fld-label">選擇孩子帳戶</label>
+    <select id="mvMember"><option value="迎昕">👩 迎昕的證券帳戶</option><option value="力宇">🧑 力宇的證券帳戶</option></select>
+    <label class="fld-label">選擇券商截圖（可一次多選）</label>
+    <input type="file" id="mvFiles" accept="image/*" multiple style="border-style:dashed;border-color:rgba(167,139,250,0.6);">
+    <button id="mvParseBtn" class="btn" style="margin-top:10px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;" onclick="parseChildVision()">🤖 開始 AI 辨識截圖</button>
+    <div id="mvStatus" class="muted" style="margin-top:8px;color:#fde68a;font-weight:700;"></div>
+    <div id="mvPreview" style="display:none;margin-top:10px;">
+      <div id="mvModeTxt" style="font-size:12px;color:#6ee7b7;font-weight:700;margin-bottom:6px;"></div>
+      <div id="mvRows" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;"></div>
+      <button id="mvCommitBtn" class="btn btn-mint" onclick="commitChildVision()">✅ 確認全部寫入孩子金庫</button>
+    </div>
+  </div>
+
+  <!-- 3c. 手動補記孩子賣股已實現獲利 / ETF 配息 -->
   <div class="card">
-    <div class="sec-title">🏆 登記孩子「賣股已實現」或「ETF 配息」</div>
+    <div class="sec-title">🏆 手動補記「賣股已實現」或「ETF 配息」</div>
     <div class="sub-grid">
       <div>
         <label class="fld-label">成員</label>
@@ -1164,6 +1183,70 @@ async function bumpDca(delta) {
   const d = await res.json();
   if (d.ok) { toast('✅ 已更新為第 ' + d.done + ' 期！'); setTimeout(() => location.reload(), 900); }
   else alert(d.error || '更新失敗');
+}
+let _mvMode = 'realized', _mvBroker = 'AI截圖', _mvItems = [], _mvMember = '迎昕';
+async function parseChildVision() {
+  const input = document.getElementById('mvFiles');
+  if (!input.files || !input.files.length) { alert('請先選擇至少 1 張截圖'); return; }
+  _mvMember = document.getElementById('mvMember').value;
+  _mvMode = null; _mvBroker = 'AI截圖'; _mvItems = [];
+  const btn = document.getElementById('mvParseBtn');
+  btn.disabled = true; btn.textContent = '⏳ Gemini AI 判讀中...';
+  const files = Array.from(input.files);
+  const seen = new Set();
+  for (let i = 0; i < files.length; i++) {
+    document.getElementById('mvStatus').textContent = '🤖 正在判讀第 ' + (i+1) + ' / ' + files.length + ' 張截圖...';
+    const fd = new FormData();
+    fd.append('member', _mvMember);
+    fd.append('images', files[i]);
+    try {
+      const r = await fetch('/family/api/mom_vision_parse?key=' + ADMIN_KEY, {method:'POST', body:fd});
+      const d = await r.json();
+      if (d.ok) {
+        if (!_mvMode) _mvMode = d.mode;
+        if (d.broker) _mvBroker = d.broker;
+        for (const it of (d.items || [])) {
+          const sig = (_mvMode === 'realized') ? [it.date, it.code||it.name, it.shares, Math.round((it.net_profit||0)/10)].join('|') : [it.code||it.name, it.shares].join('|');
+          if (seen.has(sig)) it.is_duplicate = true; else seen.add(sig);
+          _mvItems.push(it);
+        }
+      }
+    } catch (e) {}
+  }
+  btn.disabled = false; btn.textContent = '🤖 開始 AI 辨識截圖';
+  if (!_mvItems.length) {
+    document.getElementById('mvStatus').textContent = '⚠️ 未辨識出有效明細，請確認截圖清晰且含金額。';
+    return;
+  }
+  document.getElementById('mvStatus').textContent = '✅ 辨識完成！共 ' + _mvItems.length + ' 筆（對象：' + _mvMember + '），確認無誤後點下方寫入：';
+  document.getElementById('mvModeTxt').textContent = _mvMode === 'realized' ? '📂 判定：賣股已實現戰績 →《子女已實現與配息紀錄》' : '📂 判定：現有持股庫存 →《子女金庫與持股》';
+  const box = document.getElementById('mvRows');
+  box.innerHTML = _mvItems.map((it, idx) => {
+    const chk = it.is_duplicate ? '' : 'checked';
+    const dup = it.is_duplicate ? ' <span style="color:#fda4af;">⚠️疑似重複</span>' : '';
+    const detail = _mvMode === 'realized'
+      ? `${it.date||''}｜${it.name} (${it.shares}股)｜淨損益 <b>${it.net_profit>=0?'+':''}${it.net_profit}</b>${dup}`
+      : `${it.name} (${it.code||''})｜${it.shares}股｜均價 <b>${it.avg_cost}</b>`;
+    return `<label style="display:flex;align-items:center;gap:8px;background:rgba(15,23,42,0.7);padding:8px 10px;border-radius:10px;font-size:12px;">
+      <input type="checkbox" class="mv-chk" data-i="${idx}" ${chk} style="width:auto;">
+      <span>${detail}</span>
+    </label>`;
+  }).join('');
+  document.getElementById('mvPreview').style.display = 'block';
+}
+async function commitChildVision() {
+  const chosen = [];
+  document.querySelectorAll('.mv-chk').forEach(c => { if (c.checked) chosen.push(_mvItems[parseInt(c.dataset.i, 10)]); });
+  if (!chosen.length) { alert('請至少勾選 1 筆資料'); return; }
+  const btn = document.getElementById('mvCommitBtn');
+  btn.disabled = true; btn.textContent = '⏳ 寫入試算表中...';
+  const r = await fetch('/family/api/mom_vision_commit?key=' + ADMIN_KEY, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({member: _mvMember, mode: _mvMode, broker: _mvBroker, items: chosen})
+  });
+  const d = await r.json();
+  if (d.ok) { toast('🎉 已成功寫入【' + _mvMember + '】的金庫！'); setTimeout(() => location.reload(), 900); }
+  else { alert(d.error || '寫入失敗'); btn.disabled = false; btn.textContent = '✅ 確認全部寫入孩子金庫'; }
 }
 async function addChildProfit() {
   const payload = {
