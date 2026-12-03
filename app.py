@@ -25,6 +25,13 @@ LINE_CHANNEL_ACCESS_TOKEN = os.environ.get(
 )
 LINE_CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "9cc5bdd12f3b7596f8007b119d168113")
 MY_LINE_USER_ID = os.environ.get("MY_LINE_USER_ID", "U7278e50c97fbaf8753c1cbf976903666")
+SANDY_ADMIN_KEY = os.environ.get("SANDY_ADMIN_KEY", "sd_hwglUCQA_xrZ9mKVGn5F0Ic1")
+
+def _check_admin_key():
+    """驗證 Sandy 專屬管理密鑰（支援於 Render Environment 設定 SANDY_ADMIN_KEY 即時覆蓋換鎖）"""
+    k = (request.args.get("key") or request.headers.get("X-Admin-Key") or "").strip()
+    if not k or k != SANDY_ADMIN_KEY:
+        abort(403)
 
 # 🛡️ 安全測試模式開關：
 # True  = 【安全測試模式】所有卡片強制只發給 Sandy，絕不驚擾租客/管理員/合伙人
@@ -1226,8 +1233,8 @@ def create_admin_menu_flex(rent_m, current_m, is_test):
         ButtonComponent(action=MessageAction(label=f"💰 查詢 {rent_label}租金未繳", text=f"查 {rent_label}租金"), style='primary', color='#0d6efd', height='sm'),
         ButtonComponent(action=MessageAction(label=f"🏢 查詢 {dt_tw.year}年{current_m}月管理費", text=f"查 {dt_tw.year}年{current_m}月管理費"), style='primary', color='#198754', height='sm'),
         ButtonComponent(action=MessageAction(label=f"🏦 查詢 {dt_tw.year}年{current_m}月貸款", text=f"查 {dt_tw.year}年{current_m}月貸款"), style='primary', color='#6f42c1', height='sm'),
-        ButtonComponent(action=URIAction(label="⚡ 明華路水電分帳計算器", uri="https://sandy-line-bot.onrender.com/utility_calc"), style='primary', color='#fd7e14', height='sm'),
-        ButtonComponent(action=URIAction(label="👑 總裁財務與資產月報", uri="https://sandy-line-bot.onrender.com/executive_report?key=sandy0225"), style='primary', color='#212529', height='sm'),
+        ButtonComponent(action=URIAction(label="⚡ 明華路水電分帳計算器", uri=f"https://sandy-line-bot.onrender.com/utility_calc?key={SANDY_ADMIN_KEY}"), style='primary', color='#fd7e14', height='sm'),
+        ButtonComponent(action=URIAction(label="👑 總裁財務與資產月報", uri=f"https://sandy-line-bot.onrender.com/executive_report?key={SANDY_ADMIN_KEY}"), style='primary', color='#212529', height='sm'),
         ButtonComponent(action=MessageAction(label="🚄 總裁高鐵差旅秘書", text="高鐵"), style='primary', color='#ea580c', height='sm'),
         ButtonComponent(action=MessageAction(label="⏳ 查即將到期合約（約3個月/年底）", text="查即將到期合約"), style='secondary', height='sm'),
         ButtonComponent(action=MessageAction(label="🔄 切換測試/正式模式", text="切換模式"), style='secondary', height='sm'),
@@ -2410,7 +2417,7 @@ UTILITY_CALC_HTML = """
       btn.innerHTML = '<span class="spinner"></span> 傳送繳費單並同步更新雲端電表...';
       btn.disabled = true;
 
-      fetch('/api/send_utility_receipts', {
+      fetch('/api/send_utility_receipts?key={{ admin_key }}', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
@@ -2440,7 +2447,7 @@ UTILITY_CALC_HTML = """
       btn.innerHTML = '<span class="spinner"></span> 正在同步寫入雲端電表 Baseline...';
       btn.disabled = true;
 
-      fetch('/api/save_utility_sheet', {
+      fetch('/api/save_utility_sheet?key={{ admin_key }}', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
@@ -2487,6 +2494,7 @@ UTILITY_CALC_HTML = """
 
 @app.route("/utility_calc")
 def utility_calc():
+    _check_admin_key()
     f_init, b_init = get_latest_utility_inits()
     history = get_utility_history()
     today = now_tw()
@@ -2496,11 +2504,13 @@ def utility_calc():
         default_front_init=f_init,
         default_back_init=b_init,
         default_period=default_period,
-        history=history
+        history=history,
+        admin_key=SANDY_ADMIN_KEY
     )
 
 @app.route("/api/send_utility_receipts", methods=['POST'])
 def api_send_utility_receipts():
+    _check_admin_key()
     try:
         data = request.get_json(force=True)
         period = str(data.get('period', '')).strip()
@@ -2568,6 +2578,7 @@ def api_send_utility_receipts():
 
 @app.route("/api/save_utility_sheet", methods=['POST'])
 def api_save_utility_sheet():
+    _check_admin_key()
     try:
         data = request.get_json(force=True)
         period = str(data.get('period', '')).strip()
@@ -3726,7 +3737,7 @@ EXECUTIVE_REPORT_HTML = """
         btn.disabled = true;
         btn.textContent = '⏳ 正在抓取上市＋上櫃即時股價...';
         try {
-          const r = await fetch('/api/sync_stock_prices?key=sandy0225', {method: 'POST'});
+          const r = await fetch('/api/sync_stock_prices?key={{ admin_key }}', {method: 'POST'});
           const d = await r.json();
           if (d.ok) {
             btn.textContent = '✅ 已同步 ' + d.updated_count + ' 筆即時股價，重新整理中...';
@@ -4384,7 +4395,7 @@ def create_executive_report_preview_flex(data):
                     SeparatorComponent(margin='sm'),
                     TextComponent(text="🎯 總裁簡評：流動防禦力極高，租金與薪資充沛；具備隨時選擇享受退休生活的雄厚資本！", size='xs', color='#475569', wrap=True),
                     ButtonComponent(
-                        action=URIAction(label="📊 點此開啟完整總裁月報儀表板", uri="https://sandy-line-bot.onrender.com/executive_report?key=sandy0225"),
+                        action=URIAction(label="📊 點此開啟完整總裁月報儀表板", uri=f"https://sandy-line-bot.onrender.com/executive_report?key={SANDY_ADMIN_KEY}"),
                         style='primary',
                         color='#0f172a',
                         height='sm'
@@ -4491,19 +4502,16 @@ def sync_sandy_stock_prices_to_sheet():
 
 @app.route("/api/sync_stock_prices", methods=["GET", "POST"])
 def api_sync_stock_prices():
-    if request.args.get("key", "").strip() != "sandy0225":
-        abort(403)
+    _check_admin_key()
     res = sync_sandy_stock_prices_to_sheet()
     return jsonify(res), (200 if res.get("ok") else 500)
 
 @app.route("/executive_report")
 def executive_report():
-    """Sandy 總裁專屬財務與資產月報 Web 儀表板（需帶 key 驗證）"""
-    key = request.args.get("key", "").strip()
-    if key != "sandy0225":
-        abort(403)
+    """Sandy 總裁專屬財務與資產月報 Web 儀表板（需帶高強度密鑰驗證）"""
+    _check_admin_key()
     data = get_executive_report_data()
-    return render_template_string(EXECUTIVE_REPORT_HTML, data=data)
+    return render_template_string(EXECUTIVE_REPORT_HTML, data=data, admin_key=SANDY_ADMIN_KEY)
 
 
 # ==================== 🚄 Sandy 總裁高鐵差旅秘書模組 ====================
@@ -5079,31 +5087,8 @@ def open_tex():
 
 
 
-# ==================== 線上電子手冊路由（提供手機 Safari 最佳互動與主畫面捷徑） ====================
-
-@app.route("/travel")
-def serve_travel():
-    """Sandy 深圳香港商務漫遊手冊"""
-    path = os.path.join(os.path.dirname(__file__), "pages", "travel.html")
-    response = send_file(path, mimetype='text/html; charset=utf-8')
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    return response
-
-@app.route("/a102_audit")
-def serve_a102_audit():
-    """A102 裕誠路財務體檢與續約決策手冊"""
-    path = os.path.join(os.path.dirname(__file__), "pages", "a102_audit.html")
-    response = send_file(path, mimetype='text/html; charset=utf-8')
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    return response
-
-@app.route("/portfolio")
-def serve_portfolio():
-    """Sandy 全房地產全資產財務體檢報告"""
-    path = os.path.join(os.path.dirname(__file__), "pages", "portfolio.html")
-    response = send_file(path, mimetype='text/html; charset=utf-8')
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    return response
+# ==================== 一次性舊版靜態報告路由已下架移除（2026-12-03 資安清理） ====================
+# 原 /travel、/a102_audit、/portfolio 已於 2026-12-03 下架停用，外網存取一律回傳 404。
 
 # ==================== 【修改九】自動逾期與到期合約排程（直接通知租客與Sandy）====================
 
@@ -5794,7 +5779,7 @@ def handle_message(event):
                             create_row("後門店面", "A109 楊芸錚（公電 45%、水費 1/3）"),
                             SeparatorComponent(margin='md'),
                             TextComponent(text="點擊下方按鈕即可開啟專屬計算工具，一鍵即時試算、自動發送繳費單並同步存入試算表！", size='xs', color='#888888', margin='sm', wrap=True),
-                            ButtonComponent(action=URIAction(label="⚡ 開啟水電分帳計算器", uri="https://sandy-line-bot.onrender.com/utility_calc"), style='primary', color='#fd7e14', height='sm'),
+                            ButtonComponent(action=URIAction(label="⚡ 開啟水電分帳計算器", uri=f"https://sandy-line-bot.onrender.com/utility_calc?key={SANDY_ADMIN_KEY}"), style='primary', color='#fd7e14', height='sm'),
                         ])
                     ])
                 )
