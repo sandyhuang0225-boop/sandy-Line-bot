@@ -27,7 +27,7 @@ import stock_vision
 
 from .templates import (
     VAULT_HTML, CALCULATOR_HTML, LEARNING_HTML,
-    HOME_LEDGER_HTML, CHARTER_HTML, MOM_SECRET_HTML
+    HOME_LEDGER_HTML, CHARTER_HTML, MOM_SECRET_HTML, SIGN_CONTRACT_HTML
 )
 
 TW_TZ = timezone(timedelta(hours=8))
@@ -1437,6 +1437,79 @@ def page_home_ledger():
 def page_charter():
     cfg = load_config()
     return render_template_string(CHARTER_HTML, brand=cfg["brand"], cfg=cfg)
+
+
+def _get_or_create_sign_ws():
+    sh = get_sheet()
+    if not sh:
+        return None
+    title = "小宇宙_家庭契約簽署紀錄"
+    try:
+        return sh.worksheet(title)
+    except Exception:
+        ws = sh.add_worksheet(title=title, rows=50, cols=6)
+        ws.update(
+            range_name="A1:F1",
+            values=[["防偽簽署編號", "簽署人", "契約名稱", "簽署時間", "同意條款狀態", "備註"]],
+            value_input_option="USER_ENTERED"
+        )
+        return ws
+
+
+def load_contract_signatures():
+    signed = {}
+    ws = _get_or_create_sign_ws()
+    if not ws:
+        return signed
+    try:
+        for r in ws.get_all_values()[1:]:
+            if len(r) >= 4 and r[1].strip():
+                signed[r[1].strip()] = {
+                    "cert_id": r[0].strip(),
+                    "member": r[1].strip(),
+                    "signed_at": r[3].strip(),
+                }
+    except Exception as e:
+        logger.error(f"[Family] load_contract_signatures error: {e}")
+    return signed
+
+
+@family_bp.route("/sign", methods=["GET"])
+def page_sign_contract():
+    cfg = load_config()
+    role = request.args.get("role", "迎昕")
+    signed_map = load_contract_signatures()
+    return render_template_string(
+        SIGN_CONTRACT_HTML,
+        brand=cfg["brand"],
+        cfg=cfg,
+        role=role,
+        signed_map=signed_map,
+    )
+
+
+@family_bp.route("/api/sign_contract", methods=["POST"])
+def api_sign_contract():
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "")).strip()
+    if member not in ("Sandy", "迎昕", "力宇"):
+        return jsonify({"ok": False, "error": "簽署人身分不正確"}), 400
+    if not d.get("agreed"):
+        return jsonify({"ok": False, "error": "請先勾選同意條款"}), 400
+    ws = _get_or_create_sign_ws()
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    now_s = tw_now_str()
+    cert_id = f"OKSIGN-FAM-{tw_now().strftime('%Y%m%d-%H%M%S')}"
+    ws.append_row(
+        [cert_id, member, "迎力(盈利)小宇宙｜附條件家庭理財贈與與代管契約", now_s, "已親簽同意（含禁止擅自動用條款）", "手機 OKSIGN 電子親簽"],
+        value_input_option="USER_ENTERED"
+    )
+    if member in ("迎昕", "力宇"):
+        notify_mom(TextSendMessage(
+            text=f"✍️ 【OKSIGN 家庭契約簽署完成！】\n• 簽署人：{member}\n• 契約：附條件家庭理財贈與與代管契約\n• 簽署時間：{now_s}\n• 防偽編號：{cert_id}\n\n可至小宇宙「家庭理財公約 → OKSIGN」檢視三方簽署狀態 💛"
+        ))
+    return jsonify({"ok": True, "cert_id": cert_id, "signed_at": now_s})
 
 
 # ==================== 媽媽專屬秘密愛心存摺與總控台（STRICT AUTH）====================

@@ -920,12 +920,254 @@ CHARTER_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
+  <div class="card card-gold" style="text-align:center;">
+    <div style="font-size:15px;font-weight:900;color:#fde68a;margin-bottom:6px;">✍️ 正式三方線上簽約（OKSIGN）</div>
+    <div class="muted" style="color:#e2e8f0;margin-bottom:12px;">
+      一家三口充分溝通並認同本公約後，請點擊下方按鈕進入專屬 OKSIGN 頁面完成手機親筆簽署：
+    </div>
+    <a class="btn" href="/family/sign">✍️ 進入 OKSIGN 線上簽署《附條件理財贈與與代管契約》</a>
+  </div>
+
   <div class="nav-footer">
     <a href="/family/vault?role=迎昕">💰 我的金庫</a>
     <a href="/family/calculator">📊 先存後花</a>
     <a href="/family/home_ledger">🏡 養家帳本</a>
   </div>
 </div>
+</body>
+</html>
+"""
+
+SIGN_CONTRACT_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>✍️ OKSIGN｜迎力(盈利)小宇宙・附條件理財贈與與代管契約</title>
+  """ + BASE_STYLE + """
+  <style>
+    .contract-paper {
+      background: #ffffff; color: #1e293b; border-radius: 16px;
+      padding: 18px 16px; margin-bottom: 14px; line-height: 1.7; font-size: 13px;
+      border-top: 5px solid #7c3aed;
+    }
+    .contract-paper h3 { color: #4c1d95; font-size: 14.5px; margin: 14px 0 6px; border-bottom: 1px solid #ede9fe; padding-bottom: 3px; }
+    .contract-warn {
+      background: #fff1f2; border: 1.5px solid #fda4af; border-radius: 10px;
+      padding: 10px 12px; color: #881337; margin: 8px 0;
+    }
+    .sig-pad-wrap {
+      background: #ffffff; border: 2px dashed #a78bfa; border-radius: 12px;
+      overflow: hidden; touch-action: none; position: relative;
+    }
+    canvas#sigCanvas { display: block; width: 100%; height: 170px; cursor: crosshair; touch-action: none; }
+    .seal-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .seal-box {
+      background: rgba(15,23,42,0.7); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; padding: 10px 8px; text-align: center; font-size: 12px;
+    }
+    .seal-ok { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.14); }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .no-print { display: none !important; }
+      .wrap { max-width: 100% !important; padding: 0 !important; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar no-print">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <img src="/family/avatar.jpg?v=2" alt="迎力小宇宙" style="width:34px;height:34px;border-radius:50%;border:2px solid #fbbf24;object-fit:cover;">
+      <div class="brand-title">✍️ OKSIGN｜{{ brand }}</div>
+    </div>
+    <span class="badge badge-purple">附條件贈與代管契約</span>
+  </div>
+
+  <!-- 三方簽署進度燈號 -->
+  <div class="card">
+    <div class="sec-title">📋 三方簽署即時狀態（一式三份）</div>
+    <div class="seal-row">
+      {% for m in ['Sandy', '迎昕', '力宇'] %}
+        {% set rec = signed_map.get(m) %}
+        <div class="seal-box {% if rec %}seal-ok{% endif %}">
+          <div style="font-weight:800;font-size:13px;color:#fff;">{% if m=='Sandy' %}👑 媽媽 Sandy{% elif m=='迎昕' %}👩 姊姊 迎昕{% else %}🧑 弟弟 力宇{% endif %}</div>
+          {% if rec %}
+            <div style="color:#6ee7b7;font-weight:800;margin-top:4px;">✅ 已親簽同意</div>
+            <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">{{ rec.signed_at }}</div>
+            <div style="font-size:9.5px;color:#fde68a;margin-top:2px;">{{ rec.cert_id }}</div>
+          {% else %}
+            <div style="color:#94a3b8;margin-top:4px;">⏳ 待簽署</div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- 正式契約全文 -->
+  <div class="contract-paper">
+    <div style="text-align:center;border-bottom:2px solid #ede9fe;padding-bottom:10px;margin-bottom:10px;">
+      <div style="font-size:11px;font-weight:800;color:#7c3aed;letter-spacing:1.5px;">✨ 迎力（盈利）小宇宙 ｜ OKSIGN 數位契約</div>
+      <div style="font-size:18px;font-weight:900;color:#0f172a;margin:4px 0;">附條件家庭理財贈與與代管契約</div>
+      <div style="font-size:11px;color:#64748b;">依中華民國民法第 412 條「附負擔贈與」精神，一家三口公平、公開、透明共同訂立</div>
+    </div>
+
+    <h3>第一條｜一碗水端平之贈與與支持內容</h3>
+    <div>
+      1. <b>紅包投資起跑本金（每人 NT$ {{ "{:,}".format(cfg.red_envelope) }}）</b>：全數存放各自證券戶頭長期複利。迎昕簽約後由媽媽補齊尾款 54,561 元；力宇於歸還暫放富邦之 100,000 元後，由媽媽補齊尾款 29,954 元。<br>
+      2. <b>成年起跑額度（每人同等 NT$ {{ "{:,}".format(cfg.edu_quota) }}）</b>：迎昕由媽媽全額支持大學四年學雜與生活住宿費；力宇於簽署並遵守本契約後，啟動每月固定 NT$ {{ "{:,}".format(cfg.dca_monthly) }} × {{ cfg.dca_total }} 期定期定額（加尾款 4,000 元）存入專戶買 ETF，未來進修升學可核銷學費。<br>
+      3. <b>終身學習獎勵金</b>：兩姐弟一體適用（大學畢業／高階證照 ${{ "{:,}".format(cfg.reward_high) }}、中階證照／語檢 ${{ "{:,}".format(cfg.reward_mid) }}、初階證照／技能進修 ${{ "{:,}".format(cfg.reward_low) }}）。
+    </div>
+
+    <h3>第二條｜【核心鐵律】專款專用與禁止擅自動用（附贈與負擔）</h3>
+    <div class="contract-warn">
+      <b>1. 嚴禁擅自動用專戶資金：</b>本契約所述專戶內之股票、ETF、配息、已實現獲利及交割戶現金，皆屬媽媽贈與之「長期複利與成家立業專款」。於達成第三條解鎖條件前，<b>未經媽媽書面或 LINE 明確同意，絕不得擅自提領、轉出、質借，或用於購買 3C、娛樂、旅遊及任何個人消費</b>。<br>
+      <b>2. 嚴禁動用暫存款項：</b>名下銀行帳戶若有任何來自媽媽暫放或未確認用途之款項，須先向媽媽確認，<b>未經同意嚴禁自行花用</b>。
+    </div>
+
+    <h3>第三條｜代管權限與正式解鎖交棒條件</h3>
+    <div>
+      • 解鎖前證券專戶由媽媽 Sandy 統一保管與操作，受贈人隨時可於「迎力(盈利)小宇宙」即時查閱持股、已實現戰績與 ETF 配息。<br>
+      • <b>正式解鎖條件</b>：<b>{{ cfg.unlock_rule }}</b>。
+    </div>
+
+    <h3>第四條｜違反約定之處理方式</h3>
+    <div>
+      若任一受贈人未經同意擅自動用專戶資金或媽媽暫存款項：<br>
+      1. 須於約定期限內<b>全額無息歸還</b>動用款項；<br>
+      2. 依民法第 412 條附負擔贈與精神，媽媽有權立即<b>暫停、調整或撤銷尚未撥付之「86.8 萬成年起跑基金」與「終身學習獎勵金」</b>。
+    </div>
+
+    <h3>第五條｜家庭共同責任（汐止家透明帳本）</h3>
+    <div>
+      汐止家開支公開透明，依階段共同分攤家用：學生打工期 $0／月、假日回家型（力宇）$6,000／月、全住小房 $8,000／月、全住大房（迎昕畢業後）$10,000／月；代買全家食材歸家庭公費。
+    </div>
+  </div>
+
+  <!-- 線上親筆簽署區 -->
+  <div class="card card-gold no-print">
+    <div class="sec-title">✍️ OKSIGN 手機親筆簽署</div>
+    <label class="fld-label">選擇簽署人身分</label>
+    <select id="sigMember">
+      <option value="迎昕" {% if role=='迎昕' %}selected{% endif %}>👩 受贈人：姊姊 迎昕</option>
+      <option value="力宇" {% if role=='力宇' %}selected{% endif %}>🧑 受贈人：弟弟 力宇</option>
+      <option value="Sandy" {% if role=='Sandy' %}selected{% endif %}>👑 贈與人兼代管人：媽媽 Sandy（黃蕙芬）</option>
+    </select>
+
+    <label class="fld-label">請在下方白色區域以手指或滑鼠親筆簽名</label>
+    <div class="sig-pad-wrap">
+      <canvas id="sigCanvas"></canvas>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+      <span class="muted">簽名將產生專屬 OKSIGN 時間戳記與防偽編號</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="clearSig()">🗑️ 清除重簽</button>
+    </div>
+
+    <label style="display:flex;align-items:flex-start;gap:8px;margin:14px 0;font-size:13px;color:#fef3c7;line-height:1.5;cursor:pointer;">
+      <input type="checkbox" id="agreeChk" style="width:18px;height:18px;margin-top:2px;flex-shrink:0;">
+      <span>我已詳閱上述全部五條契約內容，完全理解並同意「嚴禁未經媽媽同意擅自動用專戶或暫存款項」及附條件贈與之約定。</span>
+    </label>
+
+    <button id="submitSigBtn" class="btn btn-mint" onclick="submitSignature()">✅ 送出正式 OKSIGN 簽署並存檔</button>
+    <button type="button" class="btn btn-ghost" style="margin-top:8px;" onclick="window.print()">🖨️ 列印／存成 PDF 留存</button>
+  </div>
+
+  <div class="nav-footer no-print">
+    <a href="/family/charter">📜 回理財公約</a>
+    <a href="/family/vault?role=迎昕">👩 迎昕金庫</a>
+    <a href="/family/vault?role=力宇">🧑 力宇金庫</a>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+const canvas = document.getElementById('sigCanvas');
+const ctx = canvas.getContext('2d');
+let drawing = false, hasStroke = false;
+
+function resizeCanvas() {
+  const ratio = Math.max(window.devicePixelRatio || 1, 1);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * ratio;
+  canvas.height = rect.height * ratio;
+  ctx.scale(ratio, ratio);
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#1e1b4b';
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX - rect.left, y: t.clientY - rect.top };
+}
+function startDraw(e) {
+  e.preventDefault();
+  drawing = true;
+  hasStroke = true;
+  const p = getPos(e);
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+}
+function moveDraw(e) {
+  if (!drawing) return;
+  e.preventDefault();
+  const p = getPos(e);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+}
+function endDraw() { drawing = false; }
+
+canvas.addEventListener('mousedown', startDraw);
+canvas.addEventListener('mousemove', moveDraw);
+window.addEventListener('mouseup', endDraw);
+canvas.addEventListener('touchstart', startDraw, {passive: false});
+canvas.addEventListener('touchmove', moveDraw, {passive: false});
+canvas.addEventListener('touchend', endDraw);
+
+function clearSig() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  hasStroke = false;
+}
+
+async function submitSignature() {
+  if (!document.getElementById('agreeChk').checked) {
+    alert('請先勾選「我已詳閱並同意契約內容」喔！');
+    return;
+  }
+  if (!hasStroke) {
+    alert('請先在白色簽名區親筆簽名喔！');
+    return;
+  }
+  const member = document.getElementById('sigMember').value;
+  const btn = document.getElementById('submitSigBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ 正在寫入 OKSIGN 數位簽署紀錄...';
+  try {
+    const res = await fetch('/family/api/sign_contract', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ member: member, agreed: true, sig_preview: canvas.toDataURL('image/png').slice(0, 120) })
+    });
+    const d = await res.json();
+    if (d.ok) {
+      const t = document.getElementById('toast');
+      t.textContent = '🎉 ' + member + ' OKSIGN 簽約完成！編號：' + d.cert_id;
+      t.style.display = 'block';
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      alert('簽署失敗：' + (d.error || '請稍後再試'));
+      btn.disabled = false;
+      btn.textContent = '✅ 送出正式 OKSIGN 簽署並存檔';
+    }
+  } catch (err) {
+    alert('網路異常：' + err);
+    btn.disabled = false;
+    btn.textContent = '✅ 送出正式 OKSIGN 簽署並存檔';
+  }
+}
+</script>
 </body>
 </html>
 """
