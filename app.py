@@ -54,7 +54,7 @@ try:
 except Exception as e:
     print(f"[KisCare] Mount error: {e}")
 
-# ==================== 【一家三口專屬】迎力(營利)小宇宙 Blueprint ====================
+# ==================== 【一家三口專屬】迎力(盈利)小宇宙 Blueprint ====================
 try:
     from family_home import family_bp
     app.register_blueprint(family_bp, url_prefix="/family")

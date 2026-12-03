@@ -1,5 +1,5 @@
 """
-迎力(營利)小宇宙 — 一家三口（Sandy・迎昕・力宇）專屬理財與養家透明系統
+迎力(盈利)小宇宙 — 一家三口（Sandy・迎昕・力宇）專屬理財與養家透明系統
 掛載為 Flask Blueprint (url_prefix="/family")，服務 LINE 官方帳號 @077zggzv
 """
 
@@ -148,7 +148,7 @@ def get_ws(title):
 # ==================== 資料讀取層 ====================
 def load_config():
     cfg = {
-        "brand": "迎力(營利)小宇宙",
+        "brand": "迎力(盈利)小宇宙",
         "red_envelope": 350000,
         "edu_quota": 868000,
         "dca_monthly": 18000,
@@ -470,7 +470,7 @@ def make_card(alt_text, header_title, header_bg, body_rows, buttons):
         "header": {
             "type": "box", "layout": "vertical", "backgroundColor": header_bg, "paddingAll": "15px",
             "contents": [
-                {"type": "text", "text": "✨ 迎力(營利)小宇宙", "color": "#FDE68A", "size": "xs", "weight": "bold"},
+                {"type": "text", "text": "✨ 迎力(盈利)小宇宙", "color": "#FDE68A", "size": "xs", "weight": "bold"},
                 {"type": "text", "text": header_title, "color": "#FFFFFF", "size": "lg", "weight": "bold", "margin": "xs"},
             ]
         },
@@ -482,7 +482,7 @@ def make_card(alt_text, header_title, header_bg, body_rows, buttons):
 
 def build_welcome_binding_card():
     return make_card(
-        "歡迎加入迎力(營利)小宇宙！請選擇您的身分",
+        "歡迎加入迎力(盈利)小宇宙！請選擇您的身分",
         "歡迎來到我們一家三口的小宇宙 🚀",
         "#1E1B4B",
         [
@@ -504,7 +504,7 @@ def build_vault_card(role):
         h_yx = summarize_holdings(load_holdings("迎昕"))
         h_ly = summarize_holdings(load_holdings("力宇"))
         return make_card(
-            "迎力(營利)小宇宙｜兩姐弟金庫總覽",
+            "迎力(盈利)小宇宙｜兩姐弟金庫總覽",
             "💰 媽媽總覽：兩姐弟即時金庫",
             "#1E1B4B",
             [
@@ -636,8 +636,8 @@ def build_report_card(role):
 
 def build_charter_card():
     return make_card(
-        "迎力(營利)小宇宙理財公約",
-        "📜 迎力(營利)小宇宙・理財公約",
+        "迎力(盈利)小宇宙理財公約",
+        "📜 迎力(盈利)小宇宙・理財公約",
         "#451A03",
         [
             ("", "白紙黑字記錄媽媽對迎昕與力宇的公平承諾、先存後花三桶金公式、汐止家分攤標準與終身學習獎勵辦法。", "#1E293B"),
@@ -669,7 +669,7 @@ def notify_member(member_name, text):
 # ==================== LINE Webhook 路由 ====================
 @family_bp.route("/health", methods=["GET"])
 def family_health():
-    return jsonify({"status": "ok", "brand": "迎力(營利)小宇宙", "time": tw_now_str()}), 200
+    return jsonify({"status": "ok", "brand": "迎力(盈利)小宇宙", "time": tw_now_str()}), 200
 
 
 @family_bp.route("/avatar.jpg", methods=["GET"])
@@ -749,7 +749,7 @@ def on_text(event):
         save_binding(uid, "迎昕", "姊姊 迎昕")
         line_bot_api.reply_message(
             event.reply_token,
-            TextSendMessage(text="✨ 歡迎迎昕加入「迎力(營利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能隨時查看你的 0050 金庫、先存後花計算器與畢業學習獎勵倒數囉 💛")
+            TextSendMessage(text="✨ 歡迎迎昕加入「迎力(盈利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能隨時查看你的 0050 金庫、先存後花計算器與畢業學習獎勵倒數囉 💛")
         )
         return
 
@@ -757,7 +757,7 @@ def on_text(event):
         save_binding(uid, "力宇", "弟弟 力宇")
         line_bot_api.reply_message(
             event.reply_token,
-            TextSendMessage(text="🚀 歡迎力宇加入「迎力(營利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能查看你的 35 萬金庫、86.8 萬定期定額進度與先存後花計算器，加油 💪")
+            TextSendMessage(text="🚀 歡迎力宇加入「迎力(盈利)小宇宙」！\n你的專屬身分已綁定完成，現在點選下方六格圖文選單，就能查看你的 35 萬金庫、86.8 萬定期定額進度與先存後花計算器，加油 💪")
         )
         return
 
@@ -832,7 +832,7 @@ def on_text(event):
     # 3. 媽媽限定指令：秘密存摺 / 確認家用
     if any(k in txt for k in ("秘密存摺", "隱藏帳本", "媽媽後台")):
         if role != "Sandy":
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✨ 請點選下方六格圖文選單使用迎力(營利)小宇宙功能喔！"))
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text="✨ 請點選下方六格圖文選單使用迎力(盈利)小宇宙功能喔！"))
             return
         line_bot_api.reply_message(
             event.reply_token,
@@ -923,7 +923,7 @@ def on_text(event):
     line_bot_api.reply_message(
         event.reply_token,
         TextSendMessage(
-            text="✨ 歡迎來到「迎力(營利)小宇宙」！\n請點選下方六格圖文選單，或直接輸入：\n•「我的金庫」看 0050 即時市值與複利\n•「先存後花」開三桶金計算器\n•「全聯 850」1 秒記進養家公費帳本\n•「切換身分」重新選擇成員"
+            text="✨ 歡迎來到「迎力(盈利)小宇宙」！\n請點選下方六格圖文選單，或直接輸入：\n•「我的金庫」看 0050 即時市值與複利\n•「先存後花」開三桶金計算器\n•「全聯 850」1 秒記進養家公費帳本\n•「切換身分」重新選擇成員"
         )
     )
 

@@ -1,5 +1,5 @@
 """
-迎力(營利)小宇宙 — 手機版互動儀表板 HTML 模板集合
+迎力(盈利)小宇宙 — 手機版互動儀表板 HTML 模板集合
 """
 
 BASE_STYLE = """
@@ -298,7 +298,7 @@ VAULT_HTML = """<!DOCTYPE html>
       <svg id="compSvg" viewBox="0 0 360 150" style="width:100%;height:auto;display:block;"></svg>
     </div>
     <div class="muted" style="margin-top:8px;text-align:center;">
-      💡 只要不中途領出來花掉，時間就是你最強的「營利小宇宙」引擎！
+      💡 只要不中途領出來花掉，時間就是你最強的「盈利小宇宙」引擎！
     </div>
   </div>
 
@@ -782,7 +782,7 @@ async function addExpense() {
 CHARTER_HTML = """<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <title>📜 迎力(營利)小宇宙理財公約</title>
+  <title>📜 迎力(盈利)小宇宙理財公約</title>
   """ + BASE_STYLE + """
 </head>
 <body>
@@ -793,10 +793,10 @@ CHARTER_HTML = """<!DOCTYPE html>
   </div>
 
   <div class="card card-gold" style="text-align:center;">
-    <img src="/family/avatar.jpg?v=2" alt="迎力(營利)小宇宙" style="width:116px;height:116px;border-radius:50%;border:3px solid #fde68a;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,0.4);margin-bottom:10px;">
+    <img src="/family/avatar.jpg?v=2" alt="迎力(盈利)小宇宙" style="width:116px;height:116px;border-radius:50%;border:3px solid #fde68a;object-fit:cover;box-shadow:0 8px 24px rgba(0,0,0,0.4);margin-bottom:10px;">
     <div style="font-size:20px;font-weight:900;color:#fde68a;margin-bottom:8px;">💛 寫給迎昕與力宇的話</div>
     <div class="muted" style="color:#f1f5f9;font-size:13.5px;line-height:1.75;text-align:left;">
-      這個「迎力(營利)小宇宙」，是媽媽 Sandy 為我們一家三口打造的成長基地。
+      這個「迎力(盈利)小宇宙」，是媽媽 Sandy 為我們一家三口打造的成長基地。
       立下這份公約，不是為了跟你們斤斤計較，而是希望你們在出社會的第一天就學會：<b>「先存後花、認識複利、看見養家的重量」</b>，同時讓你們清清楚楚知道——<b>媽媽對姊弟倆的愛與支持，永遠公平、公開、透明。</b>
     </div>
   </div>
