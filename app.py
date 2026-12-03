@@ -3794,23 +3794,47 @@ EXECUTIVE_REPORT_HTML = """
         const btn = document.getElementById('visionParseBtn');
         btn.disabled = true;
         btn.textContent = '⏳ Gemini AI 判讀中...';
-        document.getElementById('visionStatus').textContent = '🤖 正在用 Gemini 視覺 AI 辨識 ' + input.files.length + ' 張截圖...';
-        const fd = new FormData();
-        for (const f of input.files) fd.append('images', f);
-        try {
-          const r = await fetch('/api/stock_vision/parse?key={{ admin_key }}', {method: 'POST', body: fd});
-          const d = await r.json();
-          if (!d.ok) {
-            document.getElementById('visionStatus').textContent = '❌ ' + (d.error || '辨識失敗');
-          } else {
-            _visionMode = d.mode;
-            _visionBroker = d.broker || '券商App截圖';
-            _visionItems = d.items || [];
-            renderVisionPreview();
-            document.getElementById('visionStatus').textContent = '✅ 辨識完成（共 ' + _visionItems.length + ' 筆，來源：' + _visionBroker + '），請確認後寫入：';
+        _visionMode = null;
+        _visionBroker = '券商App截圖';
+        _visionItems = [];
+        const files = Array.from(input.files);
+        const failMsgs = [];
+        const seenInBatch = new Set();
+
+        for (let idx = 0; idx < files.length; idx++) {
+          document.getElementById('visionStatus').textContent =
+            '🤖 Gemini 視覺 AI 正在判讀第 ' + (idx + 1) + ' / ' + files.length + ' 張截圖...（已擷取 ' + _visionItems.length + ' 筆）';
+          const fd = new FormData();
+          fd.append('images', files[idx]);
+          try {
+            const r = await fetch('/api/stock_vision/parse?key={{ admin_key }}', {method: 'POST', body: fd});
+            const d = await r.json();
+            if (d.ok) {
+              if (!_visionMode) _visionMode = d.mode;
+              if (d.broker && d.broker !== '券商App截圖') _visionBroker = d.broker;
+              for (const it of (d.items || [])) {
+                const sig = (_visionMode === 'realized')
+                  ? [it.date, it.code || it.name, it.shares, Math.round((it.net_profit || 0) / 10)].join('|')
+                  : [it.code || it.name, it.shares, it.avg_cost].join('|');
+                if (seenInBatch.has(sig)) it.is_duplicate = true;
+                else seenInBatch.add(sig);
+                _visionItems.push(it);
+              }
+            } else {
+              failMsgs.push('第' + (idx + 1) + '張：' + (d.error || '辨識失敗'));
+            }
+          } catch (e) {
+            failMsgs.push('第' + (idx + 1) + '張連線錯誤');
           }
-        } catch (e) {
-          document.getElementById('visionStatus').textContent = '❌ 連線失敗：' + e;
+        }
+
+        if (!_visionItems.length) {
+          document.getElementById('visionStatus').textContent = '❌ 辨識失敗：' + (failMsgs.join('；') || '未辨識出有效明細');
+        } else {
+          renderVisionPreview();
+          const warnNote = failMsgs.length ? ('（' + failMsgs.length + ' 張未辨識出明細）') : '';
+          document.getElementById('visionStatus').textContent =
+            '✅ 全部 ' + files.length + ' 張判讀完成！共擷取 ' + _visionItems.length + ' 筆（來源：' + _visionBroker + '）' + warnNote + '，請確認後一鍵寫入：';
         }
         btn.disabled = false;
         btn.textContent = '🤖 開始 AI 辨識';

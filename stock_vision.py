@@ -10,15 +10,39 @@ import time
 import uuid
 import base64
 import logging
+import tempfile
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 TW_TZ = timezone(timedelta(hours=8))
 logger = logging.getLogger("stock_vision")
 
-# 僅限管理員 Sandy 使用的 LINE 截圖記帳模式狀態與待確認暫存
-_LINE_STOCK_MODE_UNTIL = {}
-_PENDING_BATCHES = {}
+# 跨 Gunicorn Worker 共用暫存檔（避免多進程各自記記憶體導致 LINE 記股票狀態或待確認批次遺失）
+_STATE_FILE = os.path.join(tempfile.gettempdir(), "sandy_stock_vision_state.json")
+
+
+def _load_state():
+    try:
+        if os.path.exists(_STATE_FILE):
+            with open(_STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    data.setdefault("mode_until", {})
+                    data.setdefault("batches", {})
+                    return data
+    except Exception:
+        pass
+    return {"mode_until": {}, "batches": {}}
+
+
+def _save_state(data):
+    try:
+        tmp = f"{_STATE_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, _STATE_FILE)
+    except Exception as e:
+        logger.warning(f"[StockVision] Save state failed: {e}")
 
 
 def tw_today():
@@ -50,42 +74,53 @@ def normalize_code(code):
 
 
 def enable_line_stock_mode(user_id, ttl_sec=600):
-    _LINE_STOCK_MODE_UNTIL[user_id] = time.time() + ttl_sec
+    st = _load_state()
+    st["mode_until"][user_id] = time.time() + ttl_sec
+    _save_state(st)
 
 
 def disable_line_stock_mode(user_id):
-    _LINE_STOCK_MODE_UNTIL.pop(user_id, None)
+    st = _load_state()
+    st["mode_until"].pop(user_id, None)
+    _save_state(st)
 
 
 def is_line_stock_mode(user_id):
-    exp = _LINE_STOCK_MODE_UNTIL.get(user_id, 0)
+    st = _load_state()
+    exp = st["mode_until"].get(user_id, 0)
     if exp > time.time():
         return True
-    _LINE_STOCK_MODE_UNTIL.pop(user_id, None)
+    if user_id in st["mode_until"]:
+        st["mode_until"].pop(user_id, None)
+        _save_state(st)
     return False
 
 
 def save_pending_batch(mode, broker, items):
-    # 清理超過 30 分鐘的舊暫存
+    st = _load_state()
     now = time.time()
-    for k in [k for k, v in _PENDING_BATCHES.items() if now - v["ts"] > 1800]:
-        _PENDING_BATCHES.pop(k, None)
+    st["batches"] = {k: v for k, v in st["batches"].items() if now - v.get("ts", 0) <= 1800}
     bid = uuid.uuid4().hex[:8]
-    _PENDING_BATCHES[bid] = {
+    st["batches"][bid] = {
         "ts": now,
         "mode": mode,
         "broker": broker,
         "items": items,
     }
+    _save_state(st)
     return bid
 
 
 def get_pending_batch(bid):
-    return _PENDING_BATCHES.get(bid)
+    return _load_state()["batches"].get(bid)
 
 
 def pop_pending_batch(bid):
-    return _PENDING_BATCHES.pop(bid, None)
+    st = _load_state()
+    batch = st["batches"].pop(bid, None)
+    if batch is not None:
+        _save_state(st)
+    return batch
 
 
 # ==================== Gemini 視覺 AI 辨識券商截圖 ====================
