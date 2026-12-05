@@ -441,7 +441,7 @@ def load_config():
         "brand": "迎力(盈利)小宇宙",
         "red_envelope": 350000,
         "yingxin_principal": 257759,
-        "liyu_principal": 320004,
+        "liyu_principal": 320046,
         "edu_quota": 868000,
         "dca_monthly": 18000,
         "dca_total": 48,
