@@ -1806,13 +1806,18 @@ def page_mom_secret():
         sel_year = cur_yr
 
     yr_confirmed = [c for c in checkins if c["status"] == "已確認" and c.get("month", "").startswith(sel_year)]
+    yr_returned = [c for c in checkins if c["status"] == "年度回饋已匯回" and c.get("month", "").startswith(sel_year)]
     year_yx = sum(c["secret_amt"] for c in yr_confirmed if c["member"] == "迎昕")
     year_ly = sum(c["secret_amt"] for c in yr_confirmed if c["member"] == "力宇")
+    ret_yx = sum(abs(c["secret_amt"]) for c in yr_returned if c["member"] == "迎昕")
+    ret_ly = sum(abs(c["secret_amt"]) for c in yr_returned if c["member"] == "力宇")
+    rem_yx = max(0, year_yx - ret_yx)
+    rem_ly = max(0, year_ly - ret_ly)
     yx_months = len({c["month"] for c in yr_confirmed if c["member"] == "迎昕" and c["public_amt"] > 0})
     ly_months = len({c["month"] for c in yr_confirmed if c["member"] == "力宇" and c["public_amt"] > 0})
 
-    secret_yx = sum(c["secret_amt"] for c in checkins if c["member"] == "迎昕" and c["status"] == "已確認")
-    secret_ly = sum(c["secret_amt"] for c in checkins if c["member"] == "力宇" and c["status"] == "已確認")
+    secret_yx = max(0, sum(c["secret_amt"] for c in checkins if c["member"] == "迎昕" and c["status"] in ("已確認", "年度回饋已匯回")))
+    secret_ly = max(0, sum(c["secret_amt"] for c in checkins if c["member"] == "力宇" and c["status"] in ("已確認", "年度回饋已匯回")))
     holdings = load_holdings()
     pending_learning = [r for r in load_learning() if r["status"] == "待審核"]
     return render_template_string(
@@ -1826,6 +1831,10 @@ def page_mom_secret():
         year_yx=year_yx,
         year_ly=year_ly,
         year_total=year_yx + year_ly,
+        ret_yx=ret_yx,
+        ret_ly=ret_ly,
+        rem_yx=rem_yx,
+        rem_ly=rem_ly,
         yx_months=yx_months,
         ly_months=ly_months,
         secret_yx=secret_yx,
@@ -1976,6 +1985,74 @@ def api_mom_add_secret():
     rec_id = f"CHK-{m.replace('-','')}-{member}-{tw_now().strftime('%H%M%S')}"
     ws.append_row([rec_id, m, member, amt, "已確認", tw_now_str(), amt, "媽媽秘密愛心存摺（孝親回存）", note], value_input_option="USER_ENTERED")
     return jsonify({"ok": True, "id": rec_id})
+
+
+@family_bp.route("/api/mom_annual_bonus_return", methods=["POST"])
+def api_mom_annual_bonus_return():
+    """媽媽一年一度將秘密愛心存摺累積金額（或加碼獎勵金）匯回孩子證券交割戶，自動連動增加股票帳戶現金餘額"""
+    if request.args.get("key", "") != ADMIN_KEY:
+        return jsonify({"ok": False, "error": "無權限"}), 403
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "力宇")).strip()
+    if member not in ("迎昕", "力宇"):
+        return jsonify({"ok": False, "error": "成員不正確"}), 400
+    year = str(d.get("year", tw_now().strftime("%Y"))).strip() or tw_now().strftime("%Y")
+    amt = parse_int(d.get("amount", 0), 0)
+    note = str(d.get("note", "")).strip()
+    send_line = bool(d.get("notify_line", True))
+    if amt <= 0:
+        return jsonify({"ok": False, "error": "請輸入大於 0 元的匯回獎勵金金額"}), 400
+
+    # 1. 連動加計該成員在《小宇宙_子女金庫與持股》的證券交割戶現金餘額
+    ws_h = get_ws("小宇宙_子女金庫與持股")
+    if not ws_h:
+        return jsonify({"ok": False, "error": "找不到子女金庫與持股分頁"}), 500
+    new_cash = 0
+    found_cash = False
+    for idx, r in enumerate(ws_h.get_all_values()[1:], start=2):
+        if len(r) >= 5 and r[0].strip() == member and (r[2].strip() == "CASH" or "現金" in r[3].strip()):
+            cur_cash = parse_int(r[4], 0)
+            new_cash = cur_cash + amt
+            ws_h.batch_update([
+                {"range": f"E{idx}:F{idx}", "values": [[new_cash, new_cash]]},
+                {"range": f"J{idx}", "values": [[f"實際交割戶餘額（含 {year} 年度責任回饋獎勵金 +${amt:,} 入帳！）"]]}
+            ], value_input_option="USER_ENTERED")
+            found_cash = True
+            break
+    if not found_cash:
+        return jsonify({"ok": False, "error": f"找不到 {member} 的交割戶現金列"}), 404
+
+    # 2. 在《小宇宙_家用打卡與隱藏存摺》記下年度匯回結算紀錄（secret_amt 記負值沖銷待撥餘額，但保留達成月數）
+    ws_c = get_ws("小宇宙_家用打卡與隱藏存摺")
+    if ws_c:
+        if ws_c.col_count < 11:
+            ws_c.resize(cols=11)
+        rec_id = f"RET-{year}-{member}-{tw_now().strftime('%H%M%S')}"
+        ws_c.append_row([
+            rec_id,
+            f"{year}-年度回饋",
+            member,
+            0,
+            "年度回饋已匯回",
+            tw_now_str(),
+            -amt,
+            "已匯回孩子證券交割戶",
+            note or f"{year}年度秘密存摺回饋獎勵金",
+            0,
+            f"{year}年度回饋金 +${amt:,} 已連動加入證券交割戶現金"
+        ], value_input_option="USER_ENTERED")
+
+    # 3. 選配發送 1 對 1 驚喜 LINE 通知給孩子
+    if send_line:
+        bless = f"\n💬 媽媽的話：{note}" if note else ""
+        notify_member(
+            member,
+            f"🧧 【媽媽的年度大驚喜：{year} 責任回饋獎勵金 NT$ {amt:,} 已入帳！】\n\n"
+            f"親愛的 {member}，過去這一年你準時對家負責分攤的家用，媽媽其實捨不得花，悄悄幫你存下來了 ❤️\n"
+            f"今天媽媽已將這筆年度回饋獎勵金 NT$ {amt:,} 匯入你的證券交割戶（你的個人成長金庫現金餘額已同步更新為 NT$ {new_cash:,}），繼續幫你買 ETF 滾複利！{bless}"
+        )
+
+    return jsonify({"ok": True, "member": member, "amount": amt, "new_cash": new_cash})
 
 
 @family_bp.route("/api/mom_update_holding", methods=["POST"])

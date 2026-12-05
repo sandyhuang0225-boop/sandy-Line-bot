@@ -189,7 +189,7 @@ VAULT_HTML = """<!DOCTYPE html>
         <div class="mini-label">累計投入總本金</div>
         <div class="mini-val">NT$ {{ "{:,}".format(summary.net_principal) }}</div>
         {% if self_saved and self_saved > 0 %}
-        <div class="muted" style="font-size:10.5px;margin-top:2px;color:#6ee7b7;font-weight:700;">🌟 媽媽起跑 ${{ "{:,}".format(mom_base) }} ＋ 自存 ${{ "{:,}".format(self_saved) }}</div>
+        <div class="muted" style="font-size:10.5px;margin-top:2px;color:#6ee7b7;font-weight:700;">🌟 媽媽起跑 ${{ "{:,}".format(mom_base) }} ＋ 自存與回饋 ${{ "{:,}".format(self_saved) }}</div>
         {% else %}
         <div class="muted" style="font-size:10.5px;margin-top:2px;">現股＋現金成本 ${{ "{:,}".format(summary.total_cost) }}</div>
         {% endif %}
@@ -1379,18 +1379,18 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
     <div class="hero-num">NT$ {{ "{:,}".format(year_total) }}</div>
     <div class="muted" style="color:#ffe4e6;">
-      自動幫媽媽計算兩姐弟 <b>{{ sel_year }} 年度的「對家負責達成月數」與累積金額</b>——年底或過年時，看這個數字就能一次轉作年度回饋獎勵金給他們驚喜！（歷史總累計：NT$ {{ "{:,}".format(secret_total) }}）
+      自動幫媽媽計算兩姐弟 <b>{{ sel_year }} 年度的「對家負責達成月數」與累積金額</b>——年底或過年時可用下方第 4 格一鍵匯回他們的證券戶！（未匯回總餘額：NT$ {{ "{:,}".format(secret_total) }}）
     </div>
     <div class="sub-grid">
       <div class="mini-box">
         <div class="mini-label">👩 迎昕 {{ sel_year }} 年責任達成</div>
         <div class="mini-val gold-txt">NT$ {{ "{:,}".format(year_yx) }}</div>
-        <div class="muted" style="font-size:11px;margin-top:3px;color:#fde68a;">🔥 已達成 {{ yx_months }} / 12 個月</div>
+        <div class="muted" style="font-size:11px;margin-top:3px;color:#fde68a;">🔥 達成 {{ yx_months }} / 12 個月{% if ret_yx > 0 %}｜已回饋 ${{ "{:,}".format(ret_yx) }}{% endif %}</div>
       </div>
       <div class="mini-box">
         <div class="mini-label">🧑 力宇 {{ sel_year }} 年責任達成</div>
         <div class="mini-val pos">NT$ {{ "{:,}".format(year_ly) }}</div>
-        <div class="muted" style="font-size:11px;margin-top:3px;color:#6ee7b7;">🔥 已達成 {{ ly_months }} / 12 個月</div>
+        <div class="muted" style="font-size:11px;margin-top:3px;color:#6ee7b7;">🔥 達成 {{ ly_months }} / 12 個月{% if ret_ly > 0 %}｜已回饋 ${{ "{:,}".format(ret_ly) }}{% endif %}</div>
       </div>
     </div>
   </div>
@@ -1458,7 +1458,34 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 第四格：待審核學習獎勵 -->
+  <!-- 第四格：年度秘密帳戶匯回獎勵金（連動股票帳戶現金餘額） -->
+  <div class="card" style="border-color:rgba(245,158,11,0.5);background:linear-gradient(135deg,rgba(245,158,11,0.14),rgba(30,41,59,0.95));">
+    <div class="sec-title">🧧 年度秘密帳戶匯回獎勵金（連動證券戶現金）</div>
+    <div class="muted" style="margin-bottom:10px;">
+      一年操作一次！當媽媽把今年幫孩子存下的秘密家用匯回他的證券交割戶後，在這裡按確認，系統會<b>自動加進他的股票帳戶「交割戶現金餘額」</b>並沖銷待回饋金額！
+    </div>
+    <div class="sub-grid" style="margin-top:0;">
+      <div>
+        <label class="fld-label" style="margin-top:0;">回饋對象</label>
+        <select id="abMember" onchange="onAnnualBonusMemberChange()">
+          <option value="力宇" data-rem="{{ rem_ly }}">🧑 力宇（待回饋 ${{ "{:,}".format(rem_ly) }}）</option>
+          <option value="迎昕" data-rem="{{ rem_yx }}">👩 迎昕（待回饋 ${{ "{:,}".format(rem_yx) }}）</option>
+        </select>
+      </div>
+      <div>
+        <label class="fld-label" style="margin-top:0;">匯回證券戶金額（元）</label>
+        <input type="number" id="abAmt" value="{{ rem_ly if rem_ly > 0 else '' }}" placeholder="例：72000" min="1" step="1000">
+      </div>
+    </div>
+    <input type="text" id="abNote" placeholder="選填給孩子的驚喜祝福（例：今年全勤對家負責超棒，媽媽幫你存回證券戶滾複利！）" style="margin-top:8px;">
+    <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12.5px;color:#fde68a;cursor:pointer;">
+      <input type="checkbox" id="abNotify" checked style="width:auto;">
+      <span>📲 同時發送 1 對 1 LINE 驚喜紅包通知給他</span>
+    </label>
+    <button class="btn" style="margin-top:10px;" onclick="submitAnnualBonusReturn()">🧧 確認已匯入證券戶・連動加計現金餘額</button>
+  </div>
+
+  <!-- 第五格：待審核學習獎勵 -->
   <div class="card">
     <div class="sec-title">🏆 學習獎勵申請審核</div>
     {% if pending_learning %}
@@ -1484,11 +1511,19 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
       {% for c in checkins %}
       <div class="row-item">
         <div>
-          <b>{{ c.month }}｜{{ c.member }}</b>（合計 ${{ "{:,}".format(c.total_amt) }}）
+          <b>{{ c.month }}｜{{ c.member }}</b>
+          {% if c.status == '年度回饋已匯回' %}
+          （年度回饋匯回證券戶 <span class="pos">+${{ "{:,}".format(c.secret_amt|abs) }}</span>）
+          <div class="muted">{{ c.public_note or c.secret_note }}</div>
+          {% else %}
+          （合計 ${{ "{:,}".format(c.total_amt) }}）
           <div class="muted">存金 ${{ "{:,}".format(c.save_amt) }} ＋ 家用 ${{ "{:,}".format(c.public_amt) }}｜秘密回存 ${{ "{:,}".format(c.secret_amt) }}</div>
+          {% endif %}
         </div>
         {% if c.status == '已確認' %}
           <span class="badge badge-mint">已確認</span>
+        {% elif c.status == '年度回饋已匯回' %}
+          <span class="badge">🧧 已匯回證券戶</span>
         {% elif c.status == '未收足退回' %}
           <span class="badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">已退回</span>
         {% else %}
@@ -1530,6 +1565,31 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
 <div id="toast" class="toast"></div>
 <script>
 const ADMIN_KEY = '{{ admin_key }}';
+const SEL_YEAR = '{{ sel_year }}';
+function onAnnualBonusMemberChange() {
+  const sel = document.getElementById('abMember');
+  const rem = parseInt(sel.options[sel.selectedIndex].getAttribute('data-rem') || '0', 10) || 0;
+  document.getElementById('abAmt').value = rem > 0 ? rem : '';
+}
+async function submitAnnualBonusReturn() {
+  const member = document.getElementById('abMember').value;
+  const amount = parseInt(document.getElementById('abAmt').value, 10) || 0;
+  const note = document.getElementById('abNote').value.trim();
+  const notify_line = document.getElementById('abNotify').checked;
+  if (amount <= 0) { alert('請輸入大於 0 元的匯回獎勵金金額！'); return; }
+  if (!confirm(`確認已將 ${SEL_YEAR} 年度回饋獎勵金 NT$ ${amount.toLocaleString()} 匯入【${member}】的證券交割戶嗎？\n\n系統將自動幫 ${member} 的股票帳戶「交割戶現金餘額」加計 +$${amount.toLocaleString()}！`)) return;
+  const res = await fetch('/family/api/mom_annual_bonus_return?key=' + ADMIN_KEY, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({member, year: SEL_YEAR, amount, note, notify_line})
+  });
+  const d = await res.json();
+  if (d.ok) {
+    toast(`🧧 已連動加計 ${member} 證券戶現金（最新餘額 $${(d.new_cash||0).toLocaleString()}）！`);
+    setTimeout(() => location.reload(), 1100);
+  } else {
+    alert(d.error || '操作失敗');
+  }
+}
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
