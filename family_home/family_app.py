@@ -148,12 +148,17 @@ def _commit_child_holdings(member, items):
                 if name in ex_nm or ex_nm in name:
                     target_row = ex_r
                     break
-        gf_ticker = f"TPE:{code}" if code else ""
-        price_formula = f'=IFERROR(GOOGLEFINANCE("{gf_ticker}","price"),{cur_p or avg_cost or 0})' if gf_ticker else (cur_p or avg_cost or 0)
+        q = stock_vision.fetch_tw_quote_and_div(code, name, ttl_sec=60)
+        live_p = q.get("price") if q.get("ok") else None
+        gf_sym = q.get("gf_sym") if q.get("ok") else (f"TPE:{code}" if code and not code.endswith("B") else None)
+        std_ticker = gf_sym if gf_sym else (f"TWO:{code}" if code and code.endswith("B") else (code or name))
+        fallback_p = live_p or cur_p or avg_cost or 0
+        price_cell = f'=IFERROR(GOOGLEFINANCE("{gf_sym}","price"),{fallback_p})' if gf_sym else fallback_p
         if target_row:
+            updates.append({"range": f"C{target_row}", "values": [[std_ticker]]})
             updates.append({"range": f"E{target_row}:F{target_row}", "values": [[shares, total_cost if total_cost > 0 else ""]]})
-            if cur_p > 0:
-                updates.append({"range": f"G{target_row}", "values": [[price_formula]]})
+            if fallback_p > 0:
+                updates.append({"range": f"G{target_row}:H{target_row}", "values": [[price_cell, f"=ROUND(E{target_row}*G{target_row},0)"]]})
             updates.append({"range": f"J{target_row}", "values": [[f"媽媽已於 {tw_today()} 以AI截圖更新實際持股"]]})
             updated += 1
         else:
@@ -163,8 +168,8 @@ def _commit_child_holdings(member, items):
             updates.append({
                 "range": f"A{r}:J{r}",
                 "values": [[
-                    member, cat, gf_ticker or code, name, shares, total_cost,
-                    price_formula, f"=E{r}*G{r}", 0, f"媽媽於 {tw_today()} 以AI截圖新增"
+                    member, cat, std_ticker, name, shares, total_cost,
+                    price_cell, f"=ROUND(E{r}*G{r},0)", 0, f"媽媽於 {tw_today()} 以AI截圖新增"
                 ]]
             })
             added += 1
@@ -226,6 +231,84 @@ def _commit_child_realized(member, items, broker="AI截圖"):
     if updates:
         ws.batch_update(updates, value_input_option="USER_ENTERED")
     return {"ok": True, "added": added, "skipped": skipped, "total_profit": total_profit, "names": names}
+
+
+def _commit_child_dividends(member, items, broker="AI截圖"):
+    ws = get_ws("小宇宙_子女已實現與配息紀錄")
+    if not ws:
+        return {"ok": False, "error": "找不到小宇宙_子女已實現與配息紀錄分頁"}
+    rows = ws.get_all_values()
+    existing_sigs = set()
+    next_row = 2
+    for idx in range(1, len(rows)):
+        r = rows[idx]
+        if len(r) >= 8 and r[1].strip():
+            next_row = idx + 2
+            if r[1].strip() == member and ("配息" in r[2] or "股息" in r[2]):
+                existing_sigs.add((
+                    r[0].strip(),
+                    stock_vision.normalize_code(r[3]) or r[4].strip(),
+                    int(round(stock_vision.clean_num(r[7], 0) / 5.0)),
+                ))
+    updates = []
+    added, skipped = 0, 0
+    total_div = 0
+    names = []
+    for it in items:
+        dt = str(it.get("date", tw_today())).strip() or tw_today()
+        code = stock_vision.normalize_code(it.get("code", ""))
+        name = str(it.get("name", "")).strip() or code
+        shares = int(round(stock_vision.clean_num(it.get("shares", 0))))
+        net_div = int(round(stock_vision.clean_num(it.get("net_dividend", it.get("amount", 0)))))
+        if not name or net_div <= 0:
+            continue
+        sig = (dt, code or name, int(round(net_div / 5.0)))
+        if sig in existing_sigs:
+            skipped += 1
+            continue
+        existing_sigs.add(sig)
+        r = next_row + added
+        note = str(it.get("note", "")).strip() or f"現金股利入帳（{broker}）"
+        updates.append({
+            "range": f"A{r}:J{r}",
+            "values": [[
+                dt, member, "ETF配息", f"'{code}" if code else "", name,
+                shares, 0, net_div, "", note
+            ]]
+        })
+        added += 1
+        total_div += net_div
+        names.append(f"{name}(+{net_div:,})")
+    if updates:
+        ws.batch_update(updates, value_input_option="USER_ENTERED")
+    return {"ok": True, "added": added, "skipped": skipped, "total_dividend": total_div, "names": names}
+
+
+_LAST_SHEET_SYNC_TS = 0.0
+_SYNC_LOCK = threading.Lock()
+
+
+def _maybe_auto_sync_sheet_prices(force=False):
+    """背景或手動同步《小宇宙_子女金庫與持股》上市＋上櫃即時現價回試算表"""
+    global _LAST_SHEET_SYNC_TS
+    now = time.time()
+    if not force and (now - _LAST_SHEET_SYNC_TS) < 900:
+        return None
+    with _SYNC_LOCK:
+        if not force and (time.time() - _LAST_SHEET_SYNC_TS) < 900:
+            return None
+        _LAST_SHEET_SYNC_TS = time.time()
+    if force:
+        return stock_vision.sync_child_holdings_live_prices(get_ws("小宇宙_子女金庫與持股"))
+
+    def _bg():
+        try:
+            stock_vision.sync_child_holdings_live_prices(get_ws("小宇宙_子女金庫與持股"))
+        except Exception as e:
+            logger.warning(f"[Family] Auto price sync error: {e}")
+
+    threading.Thread(target=_bg, daemon=True).start()
+    return None
 
 # ==================== 環境設定 ====================
 FAMILY_LINE_ACCESS_TOKEN = os.environ.get(
@@ -439,6 +522,7 @@ def get_member_user_ids(member_name):
 
 
 def load_holdings(member_filter=None):
+    _maybe_auto_sync_sheet_prices(force=False)
     ws = get_ws("小宇宙_子女金庫與持股")
     items = []
     if not ws:
@@ -453,22 +537,44 @@ def load_holdings(member_filter=None):
             if member_filter and m != member_filter:
                 continue
             ticker = r[2].strip()
+            name = r[3].strip()
             shares = parse_num(r[4], 0)
             cost = parse_int(r[5], 0)
-            price = parse_num(r[6], 1 if ticker == "CASH" else 0)
-            val = parse_int(r[7], round(shares * price))
+            sheet_price = parse_num(r[6], 1 if ticker == "CASH" else 0)
             div = parse_int(r[8], 0)
+
+            annual_div_per_share = 0.0
+            div_freq = ""
+            if ticker != "CASH" and "現金" not in name:
+                q = stock_vision.fetch_tw_quote_and_div(ticker, name, ttl_sec=600)
+                price = q["price"] if (q.get("ok") and q.get("price")) else sheet_price
+                annual_div_per_share = float(q.get("annual_div", 0.0) or 0.0)
+                div_freq = q.get("div_freq", "")
+                val = int(round(shares * price)) if shares > 0 else parse_int(r[7], 0)
+            else:
+                price = 1
+                val = parse_int(r[7], int(round(shares)))
+
+            unrealized = (val - cost) if ticker != "CASH" else 0
+            unrealized_pct = round((unrealized / cost) * 100, 1) if (ticker != "CASH" and cost > 0) else 0.0
+            est_annual_div = int(round(shares * annual_div_per_share)) if (ticker != "CASH" and shares > 0) else 0
+
             items.append({
                 "row": idx,
                 "member": m,
                 "category": r[1].strip(),
                 "ticker": ticker,
-                "name": r[3].strip(),
+                "name": name,
                 "shares": int(shares) if float(shares).is_integer() else round(shares, 2),
                 "cost": cost,
                 "price": round(price, 2),
                 "value": val,
+                "unrealized": unrealized,
+                "unrealized_pct": unrealized_pct,
                 "div": div,
+                "annual_div_per_share": round(annual_div_per_share, 3),
+                "div_freq": div_freq,
+                "est_annual_div": est_annual_div,
                 "note": r[9].strip(),
             })
     except Exception as e:
@@ -538,27 +644,40 @@ def summarize_holdings(holdings, profits=None):
     profits = profits or {}
     stock_val = sum(h["value"] for h in holdings if h["ticker"] != "CASH")
     cash_val = sum(h["value"] for h in holdings if h["ticker"] == "CASH")
+    stock_cost = sum(h["cost"] for h in holdings if h["ticker"] != "CASH")
     total_val = stock_val + cash_val
-    total_cost = sum(h["cost"] for h in holdings)
-    unrealized_gain = total_val - total_cost
+    total_cost = stock_cost + cash_val
+    unrealized_gain = stock_val - stock_cost
+    unrealized_roi_pct = round((unrealized_gain / stock_cost) * 100, 1) if stock_cost > 0 else 0.0
     realized_profit = parse_int(profits.get("realized_profit", 0), 0)
     realized_cost = parse_int(profits.get("realized_cost", 0), 0)
     realized_roi_pct = float(profits.get("realized_roi_pct", 0.0) or 0.0)
     etf_div = parse_int(profits.get("etf_dividend", 0), 0)
     total_div = sum(h["div"] for h in holdings) + etf_div
+    est_annual_div = sum(h.get("est_annual_div", 0) for h in holdings)
+    est_yield_pct = round((est_annual_div / stock_cost) * 100, 2) if stock_cost > 0 else 0.0
     total_gain = unrealized_gain + realized_profit + total_div
-    roi_pct = round((total_gain / total_cost) * 100, 1) if total_cost > 0 else 0.0
+    # 真實原始投入本金 = 目前持股總成本 + 交割戶現金 - 再投入之已實現獲利 - 已入帳之現金股利
+    net_principal = total_cost - realized_profit - total_div
+    if net_principal <= 0:
+        net_principal = total_cost
+    roi_pct = round((total_gain / net_principal) * 100, 1) if net_principal > 0 else 0.0
     return {
         "stock_value": stock_val,
         "cash_value": cash_val,
+        "stock_cost": stock_cost,
         "total_value": total_val,
         "total_cost": total_cost,
+        "net_principal": net_principal,
         "unrealized_gain": unrealized_gain,
+        "unrealized_roi_pct": unrealized_roi_pct,
         "realized_profit": realized_profit,
         "realized_cost": realized_cost,
         "realized_roi_pct": realized_roi_pct,
         "etf_dividend": etf_div,
         "total_div": total_div,
+        "est_annual_div": est_annual_div,
+        "est_yield_pct": est_yield_pct,
         "total_gain": total_gain,
         "roi_pct": roi_pct,
     }
@@ -774,10 +893,12 @@ def build_vault_card(role):
             "#1E1B4B",
             [
                 ("👩 迎昕總資產", f"NT$ {h_yx['total_value']:,}", "#0F172A"),
-                ("   代管總獲利", f"{'+' if h_yx['total_gain']>=0 else ''}{h_yx['total_gain']:,} ({h_yx['roi_pct']}%)", "#059669" if h_yx["total_gain"] >= 0 else "#E11D48"),
+                ("   含息總獲利", f"{'+' if h_yx['total_gain']>=0 else ''}{h_yx['total_gain']:,}（真實報酬 {h_yx['roi_pct']}%）", "#059669" if h_yx["total_gain"] >= 0 else "#E11D48"),
+                ("   預估年股息", f"約 NT$ {h_yx['est_annual_div']:,}／年（殖利率 {h_yx['est_yield_pct']}%）", "#7C3AED"),
                 ("---", "", ""),
                 ("🧑 力宇總資產", f"NT$ {h_ly['total_value']:,}", "#0F172A"),
-                ("   代管總獲利", f"{'+' if h_ly['total_gain']>=0 else ''}{h_ly['total_gain']:,} ({h_ly['roi_pct']}%)", "#059669" if h_ly["total_gain"] >= 0 else "#E11D48"),
+                ("   含息總獲利", f"{'+' if h_ly['total_gain']>=0 else ''}{h_ly['total_gain']:,}（真實報酬 {h_ly['roi_pct']}%）", "#059669" if h_ly["total_gain"] >= 0 else "#E11D48"),
+                ("   預估年股息", f"約 NT$ {h_ly['est_annual_div']:,}／年（殖利率 {h_ly['est_yield_pct']}%）", "#7C3AED"),
                 ("   起跑定期定額", f"已完成 {cfg['dca_done']}/{cfg['dca_total']} 期（每月$18,000）", "#D97706"),
             ],
             [
@@ -799,11 +920,12 @@ def build_vault_card(role):
         [
             ("💎 證券戶總資產", f"NT$ {s['total_value']:,}", "#D97706"),
             ("📦 股票／現金", f"${s['stock_value']:,} ／ ${s['cash_value']:,}", "#334155"),
-            ("🏆 媽媽代管總獲利", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,} ({s['roi_pct']}%)", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
-            ("💰 已實現／ETF配息", f"{'+' if s['realized_profit']>=0 else ''}${s['realized_profit']:,} ／ +${s['total_div']:,}", "#7C3AED"),
+            ("🏆 含息總獲利", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,}（真實報酬 {s['roi_pct']}%）", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
+            ("💰 已實現／實領配息", f"{'+' if s['realized_profit']>=0 else ''}${s['realized_profit']:,} ／ +${s['total_div']:,}", "#7C3AED"),
+            ("💤 預估年領股息", f"約 NT$ {s['est_annual_div']:,}／年（殖利率 {s['est_yield_pct']}%）", "#0284C7"),
             extra_row,
             ("---", "", ""),
-            ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看持股、賣股戰績與 ETF 配息明細！", "#475569"),
+            ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看即時現價、賣股戰績與配息明細！", "#475569"),
         ],
         [
             {"type": "uri", "label": "✨ 展開我的金庫與複利成長圖", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote(target)}", "color": "#D97706"},
@@ -990,7 +1112,11 @@ def on_image(event):
                     {"date": x["date"], "code": x["code"], "name": x["name"], "shares": x["shares"], "net_profit": x["amount"]}
                     for x in prof.get("realized_list", [])
                 ]
-                res = stock_vision.parse_broker_screenshot(img_bytes, mime_type="image/jpeg", existing_realized=existing_r)
+                existing_d = prof.get("dividend_list", [])
+                res = stock_vision.parse_broker_screenshot(
+                    img_bytes, mime_type="image/jpeg",
+                    existing_realized=existing_r, allow_dividends=True, existing_dividends=existing_d
+                )
                 if not res.get("ok"):
                     line_bot_api.push_message(uid, TextSendMessage(text=f"⚠️ 【{target_child}】券商截圖辨識失敗：\n{res.get('error')}"))
                     return
@@ -998,13 +1124,23 @@ def on_image(event):
                 broker = res.get("broker", "券商App截圖")
                 items = res["items"]
                 bid, pend_cnt = _save_child_batch(target_child, mode, broker, items)
-                mode_zh = f"【{target_child}】賣股已實現戰績 →《子女已實現與配息紀錄》" if mode == "realized" else f"【{target_child}】現有庫存更新 →《子女金庫與持股》"
+                if mode == "realized":
+                    mode_zh = f"【{target_child}】賣股已實現戰績 →《子女已實現與配息紀錄》"
+                elif mode == "dividends":
+                    mode_zh = f"【{target_child}】現金股利／配息入帳 →《子女已實現與配息紀錄》"
+                else:
+                    mode_zh = f"【{target_child}】現有庫存更新 →《子女金庫與持股》"
                 body_rows = [("", f"來源：{broker}（共 {len(items)} 筆）", "#64748B"), ("---", "", "")]
                 for it in items[:10]:
                     if mode == "realized":
                         dup = "⚠️重複 " if it.get("is_duplicate") else ""
                         pv = int(round(it.get("net_profit", 0)))
                         body_rows.append((f"{dup}{it.get('name')} ({it.get('shares',0):,}股)", f"{pv:+,} 元", "#059669" if pv >= 0 else "#E11D48"))
+                    elif mode == "dividends":
+                        dup = "⚠️重複 " if it.get("is_duplicate") else ""
+                        dv = int(round(it.get("net_dividend", 0)))
+                        sh_txt = f" ({it.get('shares',0):,}股)" if it.get("shares", 0) > 0 else ""
+                        body_rows.append((f"{dup}{it.get('date','')} {it.get('name')}{sh_txt}", f"+{dv:,} 元", "#D97706"))
                     else:
                         body_rows.append((f"{it.get('name')} ({it.get('shares',0):,}股)", f"均價 {it.get('avg_cost',0):,.2f}", "#0F172A"))
                 card = make_card(
@@ -1158,7 +1294,7 @@ def on_text(event):
             event.reply_token,
             TextSendMessage(
                 text=f"📸 已開啟【{target_child} 券商截圖 AI 記帳模式】（10 分鐘有效）！\n\n"
-                     f"請直接把 {target_child} 帳戶的「庫存損益」或「已實現損益」截圖傳給我（可連傳多張）：\n"
+                     f"請直接把 {target_child} 帳戶的「庫存損益」、「已實現損益」或「股利／配息明細」截圖傳給我（可連傳多張）：\n"
                      f"• 傳完後滑到最後一張卡片點「🚀 全部待確認一次寫入」即可自動去重一次入帳！\n"
                      f"• 要切換對象可輸入「記力宇股票」或「記迎昕股票」，結束請輸入「退出記股票」（平時傳全聯收據不受影響）"
             )
@@ -1182,6 +1318,13 @@ def on_text(event):
                 res = _commit_child_holdings(m_name, b["items"])
                 if res.get("ok"):
                     lines.append(f"📦 【{m_name}】持股更新：更新 {res['updated']} 檔、新增 {res['added']} 檔")
+            elif b["mode"] == "dividends":
+                res = _commit_child_dividends(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
+                if res.get("ok"):
+                    if res["added"] > 0:
+                        lines.append(f"🎁 【{m_name}】配息入帳：新增 {res['added']} 筆（+{res['total_dividend']:,} 元）｜{'、'.join(res['names'][:6])}")
+                    if res["skipped"] > 0:
+                        lines.append(f"🛡️ 【{m_name}】自動跳過 {res['skipped']} 筆重複配息")
             else:
                 res = _commit_child_realized(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
                 if res.get("ok"):
@@ -1190,7 +1333,7 @@ def on_text(event):
                     if res["skipped"] > 0:
                         lines.append(f"🛡️ 【{m_name}】自動跳過 {res['skipped']} 筆重複")
         msg = "\n".join(lines) if lines else "✅ 所有截圖皆已記過（0 筆新資料）！"
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg + "\n\n✨ 打開「我的成長金庫」就能看到最新戰績！"))
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg + "\n\n✨ 打開「我的成長金庫」就能看到最新含息真實報酬率！"))
         return
 
     if role == "Sandy" and txt.startswith("小宇宙確認寫入|"):
@@ -1203,6 +1346,12 @@ def on_text(event):
         if b["mode"] == "holdings":
             res = _commit_child_holdings(m_name, b["items"])
             msg = f"📦 已更新【{m_name}】持股：更新 {res.get('updated',0)} 檔、新增 {res.get('added',0)} 檔！"
+        elif b["mode"] == "dividends":
+            res = _commit_child_dividends(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
+            if res.get("added", 0) == 0:
+                msg = f"🛡️ 【{m_name}】這張卡片的配息紀錄都已記過囉，不會重複寫入！"
+            else:
+                msg = f"🎁 已寫入【{m_name}】現金股利 {res['added']} 筆（+{res['total_dividend']:,} 元）：{'、'.join(res['names'][:6])}"
         else:
             res = _commit_child_realized(m_name, b["items"], broker=b.get("broker", "LINE截圖AI"))
             if res.get("added", 0) == 0:
@@ -1723,13 +1872,17 @@ def api_mom_vision_parse():
         {"date": x["date"], "code": x["code"], "name": x["name"], "shares": x["shares"], "net_profit": x["amount"]}
         for x in prof.get("realized_list", [])
     ]
+    existing_d = prof.get("dividend_list", [])
     merged, errors = [], []
     mode, broker = None, "券商App截圖"
     for f in files:
         b = f.read()
         if not b:
             continue
-        res = stock_vision.parse_broker_screenshot(b, mime_type=f.mimetype or "image/jpeg", existing_realized=existing_r)
+        res = stock_vision.parse_broker_screenshot(
+            b, mime_type=f.mimetype or "image/jpeg",
+            existing_realized=existing_r, allow_dividends=True, existing_dividends=existing_d
+        )
         if res.get("ok"):
             if not mode:
                 mode = res["mode"]
@@ -1757,6 +1910,15 @@ def api_mom_vision_commit():
         return jsonify({"ok": False, "error": "沒有可寫入項目"}), 400
     if mode == "holdings":
         res = _commit_child_holdings(member, items)
+    elif mode == "dividends":
+        res = _commit_child_dividends(member, items, broker=broker)
     else:
         res = _commit_child_realized(member, items, broker=broker)
+    return jsonify(res), (200 if res.get("ok") else 500)
+
+
+@family_bp.route("/api/sync_prices", methods=["POST"])
+def api_family_sync_prices():
+    """手動一鍵強制刷新《小宇宙_子女金庫與持股》所有上市＋上櫃即時現價"""
+    res = _maybe_auto_sync_sheet_prices(force=True) or {"ok": False, "error": "同步失敗"}
     return jsonify(res), (200 if res.get("ok") else 500)

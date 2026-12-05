@@ -4680,10 +4680,20 @@ def _fetch_yahoo_live_price(yahoo_sym):
     return round(float(p), 2) if p is not None else None
 
 def sync_sandy_stock_prices_to_sheet():
-    """抓取 Sandy 宅安心《台股持股與股息》所有上市＋上櫃＋興櫃股票/ETF 即時股價並寫回試算表"""
+    """抓取 Sandy 宅安心《台股持股與股息》與《小宇宙_子女金庫與持股》所有上市＋上櫃股票/ETF 即時股價並寫回試算表"""
+    ws_child = get_worksheet("小宇宙_子女金庫與持股")
+    child_sync = None
+    if ws_child:
+        try:
+            child_sync = stock_vision.sync_child_holdings_live_prices(ws_child)
+        except Exception as ce:
+            print(f"[StockSync] Child holdings sync warning: {ce}")
     ws_hold = get_worksheet("台股持股與股息")
     if ws_hold:
-        return stock_vision.sync_holdings_live_prices(ws_hold, SANDY_STOCK_TICKERS, _fetch_yahoo_live_price)
+        res = stock_vision.sync_holdings_live_prices(ws_hold, SANDY_STOCK_TICKERS, _fetch_yahoo_live_price)
+        if child_sync and isinstance(res, dict):
+            res["child_updated_count"] = child_sync.get("updated_count", 0)
+        return res
     ws = get_worksheet("資產總覽")
     if not ws:
         return {"ok": False, "error": "找不到台股持股與股息或資產總覽分頁"}

@@ -175,28 +175,33 @@ VAULT_HTML = """<!DOCTYPE html>
   <div class="card card-gold">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
       <span class="muted" style="color:#fde68a;font-weight:700;">{{ member }}・證券投資總資產（即時股價）</span>
-      <span class="badge badge-purple">🔒 媽媽代管守護中</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button id="syncBtn" onclick="syncLivePrices()" style="background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">🔄 同步現價</button>
+        <span class="badge badge-purple">🔒 媽媽代管守護中</span>
+      </div>
     </div>
     <div class="hero-num">NT$ {{ "{:,}".format(summary.total_value) }}</div>
     <div class="muted" style="color:#e2e8f0;">
-      含股票市值 NT$ {{ "{:,}".format(summary.stock_value) }} ＋ 交割戶現金 NT$ {{ "{:,}".format(summary.cash_value) }}
+      含股票現值 NT$ {{ "{:,}".format(summary.stock_value) }} ＋ 交割戶現金 NT$ {{ "{:,}".format(summary.cash_value) }}
     </div>
     <div class="sub-grid">
       <div class="mini-box">
-        <div class="mini-label">已投入總本金</div>
-        <div class="mini-val">NT$ {{ "{:,}".format(summary.total_cost) }}</div>
+        <div class="mini-label">原始投入本金（扣除獲利再投入）</div>
+        <div class="mini-val">NT$ {{ "{:,}".format(summary.net_principal) }}</div>
+        <div class="muted" style="font-size:10.5px;margin-top:2px;">帳面總成本 ${{ "{:,}".format(summary.total_cost) }}</div>
       </div>
       <div class="mini-box">
-        <div class="mini-label">🏆 媽媽代管總獲利</div>
+        <div class="mini-label">🏆 含息累積總獲利（真實報酬率）</div>
         <div class="mini-val {% if summary.total_gain >= 0 %}pos{% else %}neg{% endif %}">
           {% if summary.total_gain >= 0 %}+{% endif %}{{ "{:,}".format(summary.total_gain) }}
-          <span style="font-size:12px;">({{ summary.roi_pct }}%)</span>
+          <span style="font-size:12px;">({% if summary.roi_pct >= 0 %}+{% endif %}{{ summary.roi_pct }}%)</span>
         </div>
+        <div class="muted" style="font-size:10.5px;margin-top:2px;">未實現＋已實現＋實領配息</div>
       </div>
     </div>
     <div class="sub-grid-3">
       <div class="mini-box">
-        <div class="mini-label">📈 帳面未實現</div>
+        <div class="mini-label">📈 現股未實現 ({{ summary.unrealized_roi_pct }}%)</div>
         <div class="mini-val {% if summary.unrealized_gain >= 0 %}pos{% else %}neg{% endif %}" style="font-size:14px;">
           {% if summary.unrealized_gain >= 0 %}+{% endif %}{{ "{:,}".format(summary.unrealized_gain) }}
         </div>
@@ -208,9 +213,13 @@ VAULT_HTML = """<!DOCTYPE html>
         </div>
       </div>
       <div class="mini-box">
-        <div class="mini-label">🎁 ETF 累積配息</div>
+        <div class="mini-label">🎁 累積實領配息</div>
         <div class="mini-val gold-txt" style="font-size:14px;">+{{ "{:,}".format(summary.total_div) }}</div>
       </div>
+    </div>
+    <div style="margin-top:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.28);border-radius:11px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+      <span style="font-size:12px;color:#bae6fd;font-weight:700;">💤 現有持股預估年領股息（睡後收入）</span>
+      <span style="font-size:13.5px;color:#fde68a;font-weight:900;">約 NT$ {{ "{:,}".format(summary.est_annual_div) }}／年（殖利率 {{ summary.est_yield_pct }}%）</span>
     </div>
     <div class="muted" style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);color:#fef3c7;">
       🔓 解鎖條件：{{ cfg.unlock_rule }}
@@ -219,10 +228,10 @@ VAULT_HTML = """<!DOCTYPE html>
 
   <!-- 持股明細 -->
   <div class="card">
-    <div class="sec-title">📦 我的股票戶頭明細（即時串聯台股）</div>
+    <div class="sec-title">📦 我的股票戶頭明細（上市／上櫃即時現價）</div>
     {% for h in holdings %}
     <div class="row-item">
-      <div>
+      <div style="padding-right:8px;">
         <div style="font-weight:800;font-size:14px;">
           {{ h.name }}
           <span class="badge {% if h.ticker=='CASH' %}badge-sky{% else %}badge-mint{% endif %}" style="font-size:10px;padding:2px 7px;margin-left:4px;">{{ h.category }}</span>
@@ -234,13 +243,21 @@ VAULT_HTML = """<!DOCTYPE html>
             {{ h.ticker }}｜{{ "{:,}".format(h.shares) }} 股 × 現價 ${{ h.price }}
           {% endif %}
         </div>
+        {% if h.est_annual_div and h.est_annual_div > 0 %}
+        <div class="muted" style="font-size:11px;color:#7dd3fc;">🎁 預估年息：約 ${{ "{:,}".format(h.est_annual_div) }}／年（{{ h.div_freq }}・近1年 ${{ h.annual_div_per_share }}/股）</div>
+        {% endif %}
         {% if h.note %}
         <div class="muted" style="font-size:11px;color:#fbbf24;">※ {{ h.note }}</div>
         {% endif %}
       </div>
-      <div style="text-align:right;">
+      <div style="text-align:right;white-space:nowrap;">
         <div style="font-weight:900;font-size:15px;">${{ "{:,}".format(h.value) }}</div>
-        <div class="muted" style="font-size:11px;">本金 ${{ "{:,}".format(h.cost) }}</div>
+        <div class="muted" style="font-size:11px;">成本 ${{ "{:,}".format(h.cost) }}</div>
+        {% if h.ticker != 'CASH' and h.cost > 0 %}
+        <div class="{% if h.unrealized >= 0 %}pos{% else %}neg{% endif %}" style="font-size:11px;font-weight:800;">
+          {% if h.unrealized >= 0 %}+{% endif %}${{ "{:,}".format(h.unrealized) }} ({{ h.unrealized_pct }}%)
+        </div>
+        {% endif %}
       </div>
     </div>
     {% endfor %}
@@ -378,6 +395,18 @@ VAULT_HTML = """<!DOCTYPE html>
 </div>
 
 <script>
+async function syncLivePrices() {
+  const btn = document.getElementById('syncBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 同步中...'; }
+  try {
+    const r = await fetch('/family/api/sync_prices', {method: 'POST'});
+    const d = await r.json();
+    if (d.ok) location.reload();
+    else { alert(d.error || '同步失敗'); if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價'; } }
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價'; }
+  }
+}
 const BASE_VAL = {{ summary.total_value }};
 const EXTRA_DCA = {% if member == '力宇' %}{{ cfg.dca_monthly }}{% else %}0{% endif %};
 const DCA_REM_MONTHS = {% if member == '力宇' %}{{ [cfg.dca_total - cfg.dca_done, 0] | max }}{% else %}0{% endif %};
@@ -1258,8 +1287,11 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
 
   <!-- 2. 一鍵更新 0050 持股與交割戶現金 -->
   <div class="card">
-    <div class="sec-title">📦 一鍵更新迎昕／力宇 0050 實際股數與現金</div>
-    <div class="muted" style="margin-bottom:10px;">查完券商 App 後直接填在這裡按儲存，就會自動寫進 Google 試算表並即時重算兩人的金庫市值！</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+      <div class="sec-title" style="margin:0;">📦 一鍵更新迎昕／力宇實際股數與現金</div>
+      <button class="btn btn-mint btn-sm" onclick="momSyncPrices(this)">🔄 同步台股／上櫃最新現價</button>
+    </div>
+    <div class="muted" style="margin-bottom:10px;">查完券商 App 後直接填在這裡按儲存，或點右上方「同步最新現價」自動將上市＋上櫃（如 00679B）最新股價寫回 Google 試算表！</div>
     {% for h in holdings %}
     <div style="background:rgba(15,23,42,0.55);border-radius:12px;padding:10px;margin-bottom:10px;border:1px solid rgba(255,255,255,0.08);">
       <div style="font-weight:800;font-size:13.5px;color:#fde68a;margin-bottom:6px;">
@@ -1300,7 +1332,7 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
   <div class="card" style="border-color:rgba(167,139,250,0.45);background:linear-gradient(135deg,rgba(124,58,237,0.16),rgba(30,41,59,0.94));">
     <div class="sec-title" style="color:#ddd6fe;">📸 孩子券商截圖 Gemini 視覺 AI 批次匯入</div>
     <div class="muted" style="margin-bottom:10px;">
-      選好孩子後可一次勾選多張券商「庫存損益」或「已實現損益」截圖，AI 逐張辨識、自動去重，核對完 1 次寫入！
+      選好孩子後可一次勾選多張券商「庫存損益」、「已實現損益」或「股利／配息查詢」截圖，AI 逐張辨識、自動去重，核對完 1 次寫入！
     </div>
     <label class="fld-label">選擇孩子帳戶</label>
     <select id="mvMember"><option value="迎昕">👩 迎昕的證券帳戶</option><option value="力宇">🧑 力宇的證券帳戶</option></select>
@@ -1427,6 +1459,16 @@ async function bumpDca(delta) {
   if (d.ok) { toast('✅ 已更新為第 ' + d.done + ' 期！'); setTimeout(() => location.reload(), 900); }
   else alert(d.error || '更新失敗');
 }
+async function momSyncPrices(btn) {
+  btn.disabled = true; btn.textContent = '⏳ 同步中...';
+  try {
+    const r = await fetch('/family/api/sync_prices', {method: 'POST'});
+    const d = await r.json();
+    if (d.ok) { toast('✅ 已同步 ' + (d.updated_count || 0) + ' 檔最新現價寫回試算表！'); setTimeout(() => location.reload(), 900); }
+    else alert(d.error || '同步失敗');
+  } catch (e) { alert('同步異常'); }
+  btn.disabled = false; btn.textContent = '🔄 同步台股／上櫃最新現價';
+}
 let _mvMode = 'realized', _mvBroker = 'AI截圖', _mvItems = [], _mvMember = '迎昕';
 async function parseChildVision() {
   const input = document.getElementById('mvFiles');
@@ -1449,7 +1491,10 @@ async function parseChildVision() {
         if (!_mvMode) _mvMode = d.mode;
         if (d.broker) _mvBroker = d.broker;
         for (const it of (d.items || [])) {
-          const sig = (_mvMode === 'realized') ? [it.date, it.code||it.name, it.shares, Math.round((it.net_profit||0)/10)].join('|') : [it.code||it.name, it.shares].join('|');
+          let sig = '';
+          if (_mvMode === 'realized') sig = [it.date, it.code||it.name, it.shares, Math.round((it.net_profit||0)/10)].join('|');
+          else if (_mvMode === 'dividends') sig = [it.date, it.code||it.name, Math.round((it.net_dividend||0)/5)].join('|');
+          else sig = [it.code||it.name, it.shares].join('|');
           if (seen.has(sig)) it.is_duplicate = true; else seen.add(sig);
           _mvItems.push(it);
         }
@@ -1462,14 +1507,21 @@ async function parseChildVision() {
     return;
   }
   document.getElementById('mvStatus').textContent = '✅ 辨識完成！共 ' + _mvItems.length + ' 筆（對象：' + _mvMember + '），確認無誤後點下方寫入：';
-  document.getElementById('mvModeTxt').textContent = _mvMode === 'realized' ? '📂 判定：賣股已實現戰績 →《子女已實現與配息紀錄》' : '📂 判定：現有持股庫存 →《子女金庫與持股》';
+  if (_mvMode === 'realized') document.getElementById('mvModeTxt').textContent = '📂 判定：賣股已實現戰績 →《子女已實現與配息紀錄》';
+  else if (_mvMode === 'dividends') document.getElementById('mvModeTxt').textContent = '📂 判定：現金股利／配息入帳 →《子女已實現與配息紀錄》';
+  else document.getElementById('mvModeTxt').textContent = '📂 判定：現有持股庫存 →《子女金庫與持股》';
   const box = document.getElementById('mvRows');
   box.innerHTML = _mvItems.map((it, idx) => {
     const chk = it.is_duplicate ? '' : 'checked';
     const dup = it.is_duplicate ? ' <span style="color:#fda4af;">⚠️疑似重複</span>' : '';
-    const detail = _mvMode === 'realized'
-      ? `${it.date||''}｜${it.name} (${it.shares}股)｜淨損益 <b>${it.net_profit>=0?'+':''}${it.net_profit}</b>${dup}`
-      : `${it.name} (${it.code||''})｜${it.shares}股｜均價 <b>${it.avg_cost}</b>`;
+    let detail = '';
+    if (_mvMode === 'realized') {
+      detail = `${it.date||''}｜${it.name} (${it.shares}股)｜淨損益 <b>${it.net_profit>=0?'+':''}${it.net_profit}</b>${dup}`;
+    } else if (_mvMode === 'dividends') {
+      detail = `${it.date||''}｜${it.name}${it.shares?(' ('+it.shares+'股)'):''}｜實領股息 <b style="color:#fde68a;">+${it.net_dividend}</b>${dup}`;
+    } else {
+      detail = `${it.name} (${it.code||''})｜${it.shares}股｜均價 <b>${it.avg_cost}</b>`;
+    }
     return `<label style="display:flex;align-items:center;gap:8px;background:rgba(15,23,42,0.7);padding:8px 10px;border-radius:10px;font-size:12px;">
       <input type="checkbox" class="mv-chk" data-i="${idx}" ${chk} style="width:auto;">
       <span>${detail}</span>
