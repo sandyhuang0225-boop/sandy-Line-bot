@@ -331,44 +331,44 @@ VAULT_HTML = """<!DOCTYPE html>
     {% endif %}
   </div>
 
-  <!-- 媽媽的公平起跑線 -->
-  <div class="card">
-    <div class="sec-title">⚖️ 媽媽一碗水端平・成年起跑支持</div>
-    <div class="row-item">
-      <div>
-        <div style="font-weight:700;font-size:14px;">🧧 紅包投資起跑本金</div>
-        <div class="muted">迎昕 & 力宇每人同等 35 萬元，於個人股票戶頭複利</div>
+  <!-- 媽媽的公平起跑線（字體與完成度放大醒目版） -->
+  <div class="card" style="border-color:rgba(251,191,36,0.38);">
+    <div class="sec-title" style="font-size:17px;">⚖️ 媽媽一碗水端平・成年起跑支持</div>
+    <div class="row-item" style="padding:12px 0;">
+      <div style="padding-right:10px;">
+        <div style="font-weight:900;font-size:16.5px;color:#fff;">🧧 紅包投資起跑本金</div>
+        <div class="muted" style="font-size:13px;margin-top:3px;">迎昕 & 力宇每人同等 35 萬元，已全額到位複利滾動</div>
       </div>
-      <span class="badge badge-mint">NT$ {{ "{:,}".format(cfg.red_envelope) }}</span>
+      <span class="badge badge-mint" style="font-size:16px;padding:6px 13px;font-weight:900;white-space:nowrap;">NT$ {{ "{:,}".format(cfg.red_envelope) }}</span>
     </div>
 
-    <div style="padding-top:12px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <div style="font-weight:700;font-size:14px;">🎓 86.8 萬成年起跑額度</div>
+    <div style="padding-top:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div style="font-weight:900;font-size:16.5px;color:#fff;">🎓 86.8 萬成年起跑額度</div>
         {% if member == '迎昕' %}
-          <span class="badge badge-mint">大學4年支持中</span>
+          <span class="badge badge-mint" style="font-size:14px;padding:6px 12px;font-weight:900;">大學 4 年支持中（85%）</span>
         {% else %}
-          <span class="badge">已完成 {{ cfg.dca_done }} / {{ cfg.dca_total }} 期</span>
+          <span class="badge" style="font-size:14.5px;padding:6px 13px;font-weight:900;">已完成 {{ cfg.dca_done }} / {{ cfg.dca_total }} 期{% if cfg.dca_done == 0 %}（2027/01 啟動）{% endif %}</span>
         {% endif %}
       </div>
 
       {% if member == '迎昕' %}
-        <div class="muted" style="margin-top:6px;">
-          對照大學四年學雜費（8學期）＋生活住宿費（48個月），媽媽全額支持妳安心完成大學學業，2027/07 畢業還可領取終身學習獎勵金 NT$ {{ "{:,}".format(cfg.reward_high) }}！
+        <div class="muted" style="margin-top:8px;font-size:13px;line-height:1.6;">
+          對照大學四年學雜費（8學期）＋生活住宿費（48個月）共 <b>NT$ {{ "{:,}".format(cfg.edu_quota) }}</b>，媽媽全額支持妳安心完成學業，2027/07 畢業還可領取終身學習獎勵金 NT$ {{ "{:,}".format(cfg.reward_high) }}！
         </div>
-        <div class="progress-wrap"><div class="progress-fill" style="width:85%;"></div></div>
-        <div style="display:flex;justify-content:space-between;" class="muted">
-          <span>大學就讀進度</span><span>即將畢業起飛 🎓</span>
+        <div class="progress-wrap" style="height:18px;margin:10px 0;"><div class="progress-fill" style="width:85%;"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800;color:#fde68a;">
+          <span>大學就讀完成度 85%</span><span>目標 NT$ {{ "{:,}".format(cfg.edu_quota) }} 🎓</span>
         </div>
       {% else %}
-        <div class="muted" style="margin-top:6px;">
-          與姊姊大學四年同等額度 NT$ {{ "{:,}".format(cfg.edu_quota) }}！媽媽每月固定定期定額撥款 <b>NT$ {{ "{:,}".format(cfg.dca_monthly) }}</b>（共 {{ cfg.dca_total }} 期）幫你存入股票戶頭複利；日後隨時想念書進修也可核銷學費！
+        <div class="muted" style="margin-top:8px;font-size:13px;line-height:1.6;">
+          與姊姊大學四年同等額度 <b style="color:#fde68a;">NT$ {{ "{:,}".format(cfg.edu_quota) }}</b>！自 2027 年起媽媽每月固定定期定額撥款 <b>NT$ {{ "{:,}".format(cfg.dca_monthly) }}</b>（共 {{ cfg.dca_total }} 期）幫你存入股票戶頭複利；日後想升學進修也可核銷學費！
         </div>
         {% set pct = ((cfg.dca_done / cfg.dca_total) * 100) | round(1) %}
-        <div class="progress-wrap"><div class="progress-fill" style="width:{{ pct }}%;"></div></div>
-        <div style="display:flex;justify-content:space-between;" class="muted">
+        <div class="progress-wrap" style="height:18px;margin:10px 0;"><div class="progress-fill" style="width:{{ [pct, 2] | max if cfg.dca_done > 0 else 0 }}%;"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800;color:#fde68a;">
           <span>已累積撥款 NT$ {{ "{:,}".format(cfg.dca_done * cfg.dca_monthly) }}</span>
-          <span>目標 NT$ {{ "{:,}".format(cfg.edu_quota) }} ({{ pct }}%)</span>
+          <span>總額 NT$ {{ "{:,}".format(cfg.edu_quota) }}（{{ pct }}%）</span>
         </div>
       {% endif %}
     </div>
@@ -524,12 +524,14 @@ CALCULATOR_HTML = """<!DOCTYPE html>
 
   <div class="card card-gold">
     <div class="sec-title">💡 鐵律：薪水一入帳，先存投資＋盡責家用，剩下的再安心花！</div>
-    <label class="fld-label">1. 選擇目前身分與居住型態</label>
+    <div class="muted" style="margin-bottom:8px;color:#fef3c7;">✨ 本制度自 <b>2027 年 1 月 1 日</b> 正式啟動！目前第一桶存金與第二桶家用預設為 $0，可自由拉動滑桿試算規劃：</div>
+    <label class="fld-label">1. 選擇成員身分（目前家用預設 $0，亦可選試算情境）</label>
     <select id="modeSel" onchange="onModeChange()">
-      <option value="力宇|6000" {% if role!='迎昕' %}selected{% endif %}>🧑 力宇・假日回家型（固定家用 $6,000／月）</option>
-      <option value="迎昕|0" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕・大學打工期（家用 $0／免分攤）</option>
-      <option value="迎昕|10000">👩 迎昕・畢業全住大房（固定家用 $10,000／月）</option>
-      <option value="力宇|8000">🧑 力宇・未來退伍全住小房（固定家用 $8,000／月）</option>
+      <option value="力宇|{{ cfg.liyu_home }}" {% if role!='迎昕' %}selected{% endif %}>🧑 力宇（目前家用 ${{ "{:,}".format(cfg.liyu_home) }}・2027/01 啟動）</option>
+      <option value="迎昕|{{ cfg.yingxin_home }}" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕（目前家用 ${{ "{:,}".format(cfg.yingxin_home) }}・2027/01 啟動）</option>
+      <option value="力宇|6000">🧑 【2027試算】力宇・假日回家型（家用 $6,000／月）</option>
+      <option value="力宇|8000">🧑 【2027試算】力宇・退伍全住小房（家用 $8,000／月）</option>
+      <option value="迎昕|10000">👩 【2027試算】迎昕・畢業全住大房（家用 $10,000／月）</option>
     </select>
 
     <label class="fld-label">2. 輸入本月實領薪水（元）</label>
@@ -541,8 +543,8 @@ CALCULATOR_HTML = """<!DOCTYPE html>
       <button class="chip" type="button" onclick="setSal(45000)">進階 $45,000</button>
     </div>
 
-    <label class="fld-label">3. 先存進股票投資戶的比例：<span id="pctLbl" class="gold-txt" style="font-size:16px;">30%</span> <span id="pctMood" class="badge badge-mint" style="margin-left:6px;">黃金起跳</span></label>
-    <input type="range" id="savePct" min="5" max="75" step="5" value="30" oninput="onSalaryOrSlider()" style="padding:0;accent-color:#38bdf8;">
+    <label class="fld-label">3. 先存進股票投資戶的比例：<span id="pctLbl" class="gold-txt" style="font-size:16px;">0%</span> <span id="pctMood" class="badge badge-sky" style="margin-left:6px;">拉動滑桿開始試算</span></label>
+    <input type="range" id="savePct" min="0" max="75" step="5" value="0" oninput="onSalaryOrSlider()" style="padding:0;accent-color:#38bdf8;">
 
     <label class="fld-label" style="margin-top:8px;">4. 本月決定投入「第一桶存金」金額（可拉上方滑桿或直接打整數）：</label>
     <input type="number" id="saveInp" value="0" min="0" step="1000" oninput="onDirectSaveInput()">
@@ -663,7 +665,7 @@ function onModeChange() {
 function onSalaryOrSlider() {
   parseMode();
   const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
-  const pct = parseInt(document.getElementById('savePct').value, 10) || 30;
+  const pct = parseInt(document.getElementById('savePct').value, 10) || 0;
   _curSave = Math.round(sal * pct / 100);
   document.getElementById('saveInp').value = _curSave;
   renderAll();
@@ -673,7 +675,7 @@ function onDirectSaveInput() {
   const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
   _curSave = Math.max(0, parseInt(document.getElementById('saveInp').value, 10) || 0);
   const pct = sal > 0 ? Math.round((_curSave / sal) * 100) : 0;
-  document.getElementById('savePct').value = Math.min(75, Math.max(5, pct));
+  document.getElementById('savePct').value = Math.min(75, Math.max(0, pct));
   renderAll(pct);
 }
 function fv(pmt, years) {
@@ -690,7 +692,10 @@ function renderAll(overridePct) {
 
   document.getElementById('pctLbl').textContent = pct + '%';
   const mood = document.getElementById('pctMood');
-  if (pct < 20) {
+  if (pct === 0) {
+    mood.textContent = '👉 拉動滑桿開始試算';
+    mood.className = 'badge badge-sky';
+  } else if (pct < 20) {
     mood.textContent = '⚠️ 建議至少 20% 喔';
     mood.className = 'badge badge-rose';
   } else if (pct < 35) {
@@ -1395,8 +1400,8 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 待媽媽確認的轉帳通知（僅在有待辦時自動浮現提醒；歷次紀錄收合不佔空間） -->
-  {% set pend_cks = checkins | rejectattr('status', 'in', ['已確認', '未收足退回']) | list if checkins else [] %}
+  <!-- 待媽媽確認的轉帳通知（嚴格僅在 status=='待媽媽確認' 時顯示） -->
+  {% set pend_cks = checkins | selectattr('status', 'equalto', '待媽媽確認') | list if checkins else [] %}
   {% if pend_cks %}
   <div class="card" style="border-color:rgba(251,113,133,0.55);">
     <div class="sec-title" style="color:#fda4af;">🔔 待媽媽對帳確認（共 {{ pend_cks|length }} 筆）</div>
@@ -1421,7 +1426,7 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
 
   <!-- 第二格：力宇 18,000 起跑定期定額進度控制 -->
   <div class="card">
-    <div class="sec-title">🚀 力宇 86.8 萬起跑定期定額（每月 $18,000）</div>
+    <div class="sec-title">🚀 力宇 86.8 萬起跑定期定額（每月 $18,000・2027 啟動）</div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <div>
         <div style="font-weight:800;font-size:16px;">目前已完成：<span id="dcaDoneTxt" class="gold-txt">{{ cfg.dca_done }}</span> / {{ cfg.dca_total }} 期</div>
@@ -1480,9 +1485,10 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     <input type="text" id="abNote" placeholder="選填給孩子的驚喜祝福（例：今年全勤對家負責超棒，媽媽幫你存回證券戶滾複利！）" style="margin-top:8px;">
     <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12.5px;color:#fde68a;cursor:pointer;">
       <input type="checkbox" id="abNotify" checked style="width:auto;">
-      <span>📲 同時發送 1 對 1 LINE 驚喜紅包通知給他</span>
+      <span>📲 同時發送「🧧 驚喜紅包卡片（含祝福字句）」給孩子與媽媽 LINE 留存</span>
     </label>
-    <button class="btn" style="margin-top:10px;" onclick="submitAnnualBonusReturn()">🧧 確認已匯入證券戶・連動加計現金餘額</button>
+    <button class="btn" style="margin-top:10px;" onclick="submitAnnualBonusReturn()">🧧 確認已匯入證券戶・連動加計現金＆發送驚喜卡</button>
+    <div id="abDoneBox" style="display:none;margin-top:10px;background:rgba(244,63,94,0.16);border:1px solid rgba(251,113,133,0.45);border-radius:12px;padding:11px 12px;font-size:13px;color:#ffe4e6;line-height:1.6;"></div>
   </div>
 
   <!-- 第五格：待審核學習獎勵 -->
@@ -1584,8 +1590,12 @@ async function submitAnnualBonusReturn() {
   });
   const d = await res.json();
   if (d.ok) {
-    toast(`🧧 已連動加計 ${member} 證券戶現金（最新餘額 $${(d.new_cash||0).toLocaleString()}）！`);
-    setTimeout(() => location.reload(), 1100);
+    const box = document.getElementById('abDoneBox');
+    box.style.display = 'block';
+    box.innerHTML = `🧧 <b>已成功匯回【${member}】證券戶 +$${amount.toLocaleString()}（最新現金 $${(d.new_cash||0).toLocaleString()}）！</b><br>`
+      + (notify_line ? `📲 <b>驚喜紅包卡片已推播至 LINE（含媽媽預覽副本）：</b><br>「${d.bless||''}」` : `（未勾選發送 LINE 卡片，僅更新帳戶餘額）`);
+    toast(`🧧 已連動加計 ${member} 證券戶現金並發送驚喜卡片！`);
+    setTimeout(() => location.reload(), 2600);
   } else {
     alert(d.error || '操作失敗');
   }

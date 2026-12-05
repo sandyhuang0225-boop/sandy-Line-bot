@@ -445,8 +445,8 @@ def load_config():
         "edu_quota": 868000,
         "dca_monthly": 18000,
         "dca_total": 48,
-        "dca_done": 1,
-        "liyu_home": 6000,
+        "dca_done": 0,
+        "liyu_home": 0,
         "yingxin_home": 0,
         "full_big": 10000,
         "full_small": 8000,
@@ -970,17 +970,18 @@ def build_vault_card(role):
 
 
 def build_calc_card(role):
+    cfg = load_config()
     target = role if role in ("迎昕", "力宇") else "力宇"
     return make_card(
         "領薪先存後花計算器",
         "📊 領薪先存後花・三桶金計算器",
         "#0C4A6E",
         [
-            ("", "發薪日最重要的第一個習慣：先存下未來的底氣、盡完對家的責任，剩下的每一塊錢都能開心安心花！", "#1E293B"),
+            ("", "2027/01 正式啟動！發薪日最重要的第一個習慣：先存下未來的底氣、盡完對家的責任，剩下的每一塊錢都能開心安心花！", "#1E293B"),
             ("---", "", ""),
-            ("🟦 第一桶先存", "與家用合併先轉媽媽帳戶，確認後代轉證券戶", "#0284C7"),
-            ("🟧 第二桶家用", "力宇$6,000／迎昕畢業後$10,000（同筆轉媽媽）", "#D97706"),
-            ("🟩 第三桶零用", "算出每天可安心花多少錢！", "#059669"),
+            ("🟦 第一桶先存", "目前 $0（2027/01 起依每月自訂存入）", "#0284C7"),
+            ("🟧 第二桶家用", f"力宇 ${cfg['liyu_home']:,} ／ 迎昕 ${cfg['yingxin_home']:,}（2027/01 啟動）", "#D97706"),
+            ("🟩 第三桶零用", "拉動滑桿試算每天可安心花多少錢！", "#059669"),
         ],
         [
             {"type": "uri", "label": "🧮 開啟先存後花互動計算器", "uri": f"{BASE_URL}/family/calculator?role={urllib.parse.quote(target)}", "color": "#0284C7"},
@@ -1082,12 +1083,16 @@ def notify_mom(flex_or_text):
             logger.error(f"[Family] notify_mom failed ({uid}): {e}")
 
 
-def notify_member(member_name, text):
+def notify_member(member_name, text_or_flex):
+    msg_obj = text_or_flex if isinstance(text_or_flex, (TextSendMessage, FlexSendMessage)) else TextSendMessage(text=str(text_or_flex))
+    sent_cnt = 0
     for uid in get_member_user_ids(member_name):
         try:
-            line_bot_api.push_message(uid, TextSendMessage(text=text))
+            line_bot_api.push_message(uid, msg_obj)
+            sent_cnt += 1
         except Exception as e:
             logger.error(f"[Family] notify_member failed ({member_name}): {e}")
+    return sent_cnt
 
 
 # ==================== LINE Webhook 路由 ====================
@@ -1657,6 +1662,7 @@ def page_calculator():
     return render_template_string(
         CALCULATOR_HTML,
         brand=cfg["brand"],
+        cfg=cfg,
         role=role,
         cagr=cfg["cagr"],
     )
@@ -1795,15 +1801,16 @@ def page_mom_secret():
         abort(403)
     cfg = load_config()
     checkins = list(reversed(load_checkins(include_secret=True)))
-    cur_yr = tw_now().strftime("%Y")
-    years_set = {cur_yr}
+    # 迎力小宇宙自 2027/01/01 正式啟動，預設統計年度自 2027 起算
+    default_yr = str(max(int(tw_now().strftime("%Y")), 2027))
+    years_set = {default_yr}
     for c in checkins:
         if len(c.get("month", "")) >= 4 and c["month"][:4].isdigit():
             years_set.add(c["month"][:4])
     years = sorted(years_set, reverse=True)
-    sel_year = request.args.get("year", cur_yr).strip()
+    sel_year = request.args.get("year", default_yr).strip()
     if sel_year not in years_set:
-        sel_year = cur_yr
+        sel_year = default_yr
 
     yr_confirmed = [c for c in checkins if c["status"] == "已確認" and c.get("month", "").startswith(sel_year)]
     yr_returned = [c for c in checkins if c["status"] == "年度回饋已匯回" and c.get("month", "").startswith(sel_year)]
@@ -2042,17 +2049,42 @@ def api_mom_annual_bonus_return():
             f"{year}年度回饋金 +${amt:,} 已連動加入證券交割戶現金"
         ], value_input_option="USER_ENTERED")
 
-    # 3. 選配發送 1 對 1 驚喜 LINE 通知給孩子
+    # 3. 選配發送 1 對 1 驚喜紅包卡片給孩子，並同步推播一張同款預覽卡片到媽媽 Sandy 的 LINE！
+    bless_txt = note or "過去這一年你準時對家負責分攤的家用，媽媽其實捨不得花，全部幫你悄悄存下來了 ❤️"
     if send_line:
-        bless = f"\n💬 媽媽的話：{note}" if note else ""
-        notify_member(
-            member,
-            f"🧧 【媽媽的年度大驚喜：{year} 責任回饋獎勵金 NT$ {amt:,} 已入帳！】\n\n"
-            f"親愛的 {member}，過去這一年你準時對家負責分攤的家用，媽媽其實捨不得花，悄悄幫你存下來了 ❤️\n"
-            f"今天媽媽已將這筆年度回饋獎勵金 NT$ {amt:,} 匯入你的證券交割戶（你的個人成長金庫現金餘額已同步更新為 NT$ {new_cash:,}），繼續幫你買 ETF 滾複利！{bless}"
+        bonus_card = make_card(
+            f"🧧 {year} 年度責任回饋驚喜紅包 NT$ {amt:,}",
+            f"🧧 媽媽的 {year} 年度驚喜紅包！",
+            "#881337",
+            [
+                ("獲獎成員", f"親愛的 {member}", "#0F172A"),
+                ("🧧 年度匯回獎勵金", f"+NT$ {amt:,}", "#BE123C"),
+                ("💰 最新證券戶現金", f"NT$ {new_cash:,}", "#059669"),
+                ("---", "", ""),
+                ("", f"💌 媽媽給你的驚喜祝福：\n「{bless_txt}」", "#9F1239"),
+                ("---", "", ""),
+                ("", "✨ 這筆錢媽媽已直接匯回你的證券交割戶，繼續幫你買 ETF 滾複利邁向財務自由！", "#475569"),
+            ],
+            [
+                {"type": "uri", "label": "💰 開啟我的成長金庫查看最新餘額", "uri": f"{BASE_URL}/family/vault?role={urllib.parse.quote(member)}", "color": "#BE123C"},
+            ]
         )
+        sent_child = notify_member(member, bonus_card)
+        # 同步發送同款卡片到媽媽自己的 LINE，讓媽媽即時看見驚喜卡片與祝福字句彈出！
+        notify_mom(bonus_card)
+    else:
+        sent_child = 0
 
-    return jsonify({"ok": True, "member": member, "amount": amt, "new_cash": new_cash})
+    return jsonify({
+        "ok": True,
+        "member": member,
+        "year": year,
+        "amount": amt,
+        "new_cash": new_cash,
+        "bless": bless_txt,
+        "sent_child": sent_child,
+        "sent_mom_preview": send_line,
+    })
 
 
 @family_bp.route("/api/mom_update_holding", methods=["POST"])
