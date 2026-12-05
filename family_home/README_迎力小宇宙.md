@@ -84,11 +84,12 @@
 
 ### B. 後端 JSON API 清單
 - 公開／成員操作：
+  - `POST /family/api/calc_transfer_notify`：孩子於「先存後花計算器」確認轉帳（第一桶投資存金＋第二桶家用）後，一鍵回報並推播專屬對帳卡片給媽媽 LINE
   - `POST /family/api/learning_apply`：提交學習獎勵申請並推播通知媽媽
   - `POST /family/api/add_expense`：網頁端新增汐止養家公費支出
   - `POST /family/api/sign_contract`：提交 OKSIGN 家庭契約電子親簽並通知媽媽
 - 媽媽管理員專用（均驗證 `ADMIN_KEY`）：
-  - `POST /family/api/mom_confirm_checkin`：確認孩子家用打卡（可選密存愛心存摺或補貼家用）
+  - `POST /family/api/mom_confirm_checkin`（及 LINE `確認家用|...`）：媽媽一鍵對帳確認後，自動四向連動更新【個人成長金庫現金＋家庭透明帳本分攤＋媽媽秘密愛心存摺＋LINE 通知孩子】
   - `POST /family/api/mom_add_secret`：手動新增一筆媽媽秘密愛心存摺紀錄
   - `POST /family/api/mom_update_holding`：更新子女持股股數、均價或交割戶現金
   - `POST /family/api/mom_update_dca`：更新力宇 86.8 萬定期定額已完成期數

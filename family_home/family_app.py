@@ -755,15 +755,20 @@ def load_checkins(include_secret=False):
         for idx, r in enumerate(ws.get_all_values()[1:], start=2):
             if len(r) < 5 or not r[0].strip():
                 continue
-            r = r + [""] * (9 - len(r))
+            r = r + [""] * (11 - len(r))
+            pub_amt = parse_int(r[3], 0)
+            save_amt = parse_int(r[9], 0)
             rec = {
                 "row": idx,
                 "id": r[0].strip(),
                 "month": r[1].strip(),
                 "member": r[2].strip(),
-                "public_amt": parse_int(r[3], 0),
+                "public_amt": pub_amt,
+                "save_amt": save_amt,
+                "total_amt": pub_amt + save_amt,
                 "status": r[4].strip(),
                 "confirm_time": r[5].strip(),
+                "public_note": r[10].strip(),
             }
             if include_secret:
                 rec["secret_amt"] = parse_int(r[6], 0)
@@ -1496,37 +1501,110 @@ def on_text(event):
     )
 
 
+def _credit_child_self_save_to_vault(member, save_amt, month):
+    """將孩子本月自存第一桶金加計入《小宇宙_子女金庫與持股》交割戶現金（待媽媽轉入元大證券戶配置滾利）"""
+    if save_amt <= 0:
+        return False, 0
+    ws_h = get_ws("小宇宙_子女金庫與持股")
+    if not ws_h:
+        return False, 0
+    rows = ws_h.get_all_values()
+    for idx, r in enumerate(rows[1:], start=2):
+        if len(r) < 5 or r[0].strip() != member:
+            continue
+        tk = r[2].strip()
+        nm = r[3].strip()
+        if tk == "CASH" or "現金" in nm:
+            cur_cash = parse_int(r[4], 0)
+            new_cash = cur_cash + save_amt
+            ws_h.batch_update([
+                {"range": f"E{idx}:F{idx}", "values": [[new_cash, new_cash]]},
+                {"range": f"J{idx}", "values": [[f"實際交割戶餘額（含 {month} 自存第一桶金 +${save_amt:,}，待轉元大帳戶滾複利）"]]}
+            ], value_input_option="USER_ENTERED")
+            return True, new_cash
+    return False, 0
+
+
 def _confirm_checkin_record(rec_id, mode="secret"):
     ws = get_ws("小宇宙_家用打卡與隱藏存摺")
     if not ws:
         return False, "找不到打卡試算表"
+    if ws.col_count < 11:
+        ws.resize(cols=11)
     rows = ws.get_all_values()
     for idx, r in enumerate(rows[1:], start=2):
         if r and r[0].strip() == rec_id:
+            r = r + [""] * (11 - len(r))
+            if r[4].strip() == "已確認":
+                return False, "這筆轉帳已經確認入帳過囉（系統防呆保護，不會重複加錢）！"
             month = r[1].strip()
             member = r[2].strip()
             pub_amt = parse_int(r[3], 0)
+            save_amt = parse_int(r[9], 0)
+            total_amt = pub_amt + save_amt
+            user_note = r[10].strip()
             now_s = tw_now_str()
-            if mode == "secret":
+
+            vault_ok, new_cash = (False, 0)
+            if save_amt > 0:
+                vault_ok, new_cash = _credit_child_self_save_to_vault(member, save_amt, month)
+
+            if pub_amt > 0 and mode == "secret":
                 secret_amt = pub_amt
                 dest = "媽媽秘密愛心存摺（孝親回存）"
-                note = "公開記家用，其實媽媽100%幫孩子偷偷存下來"
-            else:
+                note = "公開記家用抵扣開支，私下媽媽100%幫孩子偷偷存下來"
+            elif pub_amt > 0:
                 secret_amt = 0
                 dest = "實際補貼汐止家用"
                 note = "實際補貼汐止家庭開支"
-            ws.update(
-                values=[["已確認", now_s, secret_amt, dest, note]],
-                range_name=f"E{idx}:I{idx}"
-            )
+            else:
+                secret_amt = 0
+                dest = "純自存第一桶金"
+                note = "本月免家用・自存第一桶金入庫"
+
+            pub_status_note = []
+            if save_amt > 0:
+                pub_status_note.append(f"存金+${save_amt:,}已入個人金庫")
+            if pub_amt > 0:
+                pub_status_note.append(f"家用+${pub_amt:,}已帶入透明帳本")
+            if user_note:
+                pub_status_note.append(user_note)
+
+            ws.batch_update([
+                {"range": f"E{idx}:I{idx}", "values": [["已確認", now_s, secret_amt, dest, note]]},
+                {"range": f"K{idx}", "values": [["｜".join(pub_status_note)]]}
+            ], value_input_option="USER_ENTERED")
+
             # 通知孩子（絕不提及隱藏存摺！）
-            notify_member(
-                member,
-                f"✅ 媽媽 Sandy 已確認收到你 {month} 的汐止家用 NT$ {pub_amt:,}！\n謝謝你一起承擔這個家的重量，你真的很棒 💛"
-            )
-            if mode == "secret":
-                return True, f"🎁 已確認 {member} 的 {month} 家用 NT$ {pub_amt:,}！\n• 公開帳本：已顯示「已確認」並通知 {member}\n• 媽媽秘密愛心存摺：已悄悄幫 {member} 記下 +NT$ {secret_amt:,} ✨"
-            return True, f"✅ 已確認 {member} 的 {month} 家用 NT$ {pub_amt:,}（記作實際補貼家用）並通知 {member}。"
+            if save_amt > 0 and pub_amt > 0:
+                child_msg = (
+                    f"🎉 媽媽 Sandy 已對帳確認收到你 {month} 轉來的 NT$ {total_amt:,} 囉！\n"
+                    f"• 🟦 第一桶存金 NT$ {save_amt:,}：已入帳你的「個人成長金庫」，媽媽會幫你轉入元大帳戶繼續滾複利 📈\n"
+                    f"• 🟧 本月家用 NT$ {pub_amt:,}：已同步帶入「🏡 家庭透明帳本」點亮對家負責紀錄 ✅\n"
+                    f"看著你一步步存下底氣又一起撐起這個家，媽媽超替你驕傲 💛"
+                )
+            elif save_amt > 0:
+                child_msg = (
+                    f"🎉 媽媽 Sandy 已確認收到你 {month} 自存的第一桶金 NT$ {save_amt:,}！\n"
+                    f"已同步入帳你的「個人成長金庫」，媽媽會幫你轉入元大帳戶滾複利，繼續加油 💪"
+                )
+            else:
+                child_msg = (
+                    f"✅ 媽媽 Sandy 已確認收到你 {month} 的汐止家用 NT$ {pub_amt:,}，並已帶入「🏡 家庭透明帳本」！\n"
+                    f"謝謝你一起承擔這個家的重量，你真的很棒 💛"
+                )
+            notify_member(member, child_msg)
+
+            mom_lines = [f"✅ 已完成【{member}・{month}】一鍵連動入帳（共 NT$ {total_amt:,}）！"]
+            if save_amt > 0:
+                cash_tip = f"（目前金庫現金 NT$ {new_cash:,}）" if vault_ok else ""
+                mom_lines.append(f"• 📈 個人成長金庫：已自動加計第一桶存金 +NT$ {save_amt:,}{cash_tip}，可轉入元大帳戶配置滾利")
+            if pub_amt > 0:
+                mom_lines.append(f"• 🏡 家庭透明帳本：已自動帶入 {member} 本月分攤 NT$ {pub_amt:,}（全家可見互相激勵）")
+                if mode == "secret":
+                    mom_lines.append(f"• 🎁 媽媽秘密愛心存摺：已悄悄幫 {member} 密存 +NT$ {secret_amt:,}")
+            mom_lines.append(f"• 📲 已自動發送 LINE 確認通知給 {member} ✨")
+            return True, "\n".join(mom_lines)
     return False, "找不到該筆打卡紀錄"
 
 
@@ -1541,7 +1619,9 @@ def page_vault():
         member = "迎昕"
     holdings = load_holdings(member)
     profits = load_child_profits(member)
-    summary = summarize_holdings(holdings, profits, get_member_principal(cfg, member))
+    mom_base = get_member_principal(cfg, member)
+    summary = summarize_holdings(holdings, profits, mom_base)
+    self_saved = max(0, summary["net_principal"] - mom_base)
     return render_template_string(
         VAULT_HTML,
         brand=cfg["brand"],
@@ -1550,6 +1630,8 @@ def page_vault():
         holdings=holdings,
         profits=profits,
         summary=summary,
+        mom_base=mom_base,
+        self_saved=self_saved,
         is_mom=is_mom,
         admin_key=ADMIN_KEY if is_mom else "",
     )
@@ -1603,13 +1685,14 @@ def page_home_ledger():
         month=req_m,
         months=months,
         items=items,
+        checkins=checkins,
         total_cost=total_cost,
         mom_share=mom_share,
         mom_pct=mom_pct,
         liyu_paid=liyu_paid,
-        liyu_status="✅ 已打卡盡責" if liyu_paid > 0 else f"假日型 ${cfg['liyu_home']:,}",
+        liyu_status="✅ 已盡責分攤" if liyu_paid > 0 else f"假日型 ${cfg['liyu_home']:,}",
         yingxin_paid=yingxin_paid,
-        yingxin_status="✅ 已打卡盡責" if yingxin_paid > 0 else "學生期免分攤✨",
+        yingxin_status="✅ 已盡責分攤" if yingxin_paid > 0 else "學生期免分攤✨",
     )
 
 
@@ -1765,6 +1848,69 @@ def api_add_expense():
     note = "全家公費食材・感謝迎昕採買" if "迎昕" in payer else "手機網頁登記"
     ws.append_row([tw_today(), month, category, item, amount, payer, note], value_input_option="USER_ENTERED")
     return jsonify({"ok": True})
+
+
+@family_bp.route("/api/calc_transfer_notify", methods=["POST"])
+def api_calc_transfer_notify():
+    """孩子於『先存後花計算器』確認轉帳（第一桶存金＋第二桶家用）後，一鍵回報通知媽媽對帳"""
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "")).strip()
+    if member not in ("迎昕", "力宇"):
+        return jsonify({"ok": False, "error": "請選擇正確的家庭成員身分"}), 400
+    save_amt = max(0, parse_int(d.get("save_amt", 0), 0))
+    home_amt = max(0, parse_int(d.get("home_amt", 0), 0))
+    total_amt = save_amt + home_amt
+    note = str(d.get("note", "")).strip()
+    if total_amt <= 0:
+        return jsonify({"ok": False, "error": "轉帳總金額須大於 0 元"}), 400
+
+    ws = get_ws("小宇宙_家用打卡與隱藏存摺")
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    if ws.col_count < 11:
+        ws.resize(cols=11)
+    hdr = ws.row_values(1)
+    if len(hdr) < 11 or not hdr[9].strip():
+        ws.update(range_name="J1:K1", values=[["自存第一桶金", "公開備註與入庫狀態"]], value_input_option="USER_ENTERED")
+
+    m = tw_month()
+    rec_id = f"TRN-{m.replace('-','')}-{member}-{tw_now().strftime('%H%M%S')}"
+    ws.append_row(
+        [rec_id, m, member, home_amt, "待媽媽確認", "", 0, "", "", save_amt, note],
+        value_input_option="USER_ENTERED"
+    )
+
+    body_rows = [
+        ("成員／月份", f"{member}（{m}）", "#0F172A"),
+        ("💰 應核對入帳總額", f"NT$ {total_amt:,}", "#BE123C"),
+        ("🟦 第一桶（投資存金）", f"NT$ {save_amt:,}（待轉元大滾利）", "#0284C7"),
+        ("🟧 第二桶（汐止家用）", f"NT$ {home_amt:,}（帶入透明開支）", "#D97706"),
+    ]
+    if note:
+        body_rows.append(("📝 轉帳備註", note, "#475569"))
+    body_rows.extend([
+        ("---", "", ""),
+        ("", "請核對銀行帳戶入帳無誤後，點下方按鈕一鍵同步更新【股票金庫＋家庭透明開支＋秘密存摺】：", "#475569"),
+    ])
+
+    if home_amt > 0:
+        btns = [
+            {"type": "message", "label": f"🎁 確認收到 ${total_amt:,}（入庫＋家用密存）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
+            {"type": "message", "label": f"✅ 確認收到 ${total_amt:,}（入庫＋家用實貼）", "text": f"確認家用|{rec_id}|public", "style": "secondary", "color": "#E2E8F0"},
+        ]
+    else:
+        btns = [
+            {"type": "message", "label": f"✅ 確認收到存金 ${save_amt:,} 並入帳金庫", "text": f"確認家用|{rec_id}|secret", "color": "#059669"},
+        ]
+
+    notify_mom(make_card(
+        f"{member}回報已轉帳 NT$ {total_amt:,}（存金 ${save_amt:,}＋家用 ${home_amt:,}）",
+        f"💸 {member}已轉帳 NT$ {total_amt:,}",
+        "#881337",
+        body_rows,
+        btns
+    ))
+    return jsonify({"ok": True, "id": rec_id, "total_amt": total_amt})
 
 
 @family_bp.route("/api/mom_confirm_checkin", methods=["POST"])

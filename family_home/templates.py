@@ -186,9 +186,13 @@ VAULT_HTML = """<!DOCTYPE html>
     </div>
     <div class="sub-grid">
       <div class="mini-box">
-        <div class="mini-label">媽媽實放投入本金</div>
+        <div class="mini-label">累計投入總本金</div>
         <div class="mini-val">NT$ {{ "{:,}".format(summary.net_principal) }}</div>
+        {% if self_saved and self_saved > 0 %}
+        <div class="muted" style="font-size:10.5px;margin-top:2px;color:#6ee7b7;font-weight:700;">🌟 媽媽起跑 ${{ "{:,}".format(mom_base) }} ＋ 自存 ${{ "{:,}".format(self_saved) }}</div>
+        {% else %}
         <div class="muted" style="font-size:10.5px;margin-top:2px;">現股＋現金成本 ${{ "{:,}".format(summary.total_cost) }}</div>
+        {% endif %}
       </div>
       <div class="mini-box">
         <div class="mini-label">🏆 含息累積總獲利（真實報酬率）</div>
@@ -521,15 +525,15 @@ CALCULATOR_HTML = """<!DOCTYPE html>
   <div class="card card-gold">
     <div class="sec-title">💡 鐵律：薪水一入帳，先存投資＋盡責家用，剩下的再安心花！</div>
     <label class="fld-label">1. 選擇目前身分與居住型態</label>
-    <select id="modeSel" onchange="recalc()">
-      <option value="6000" {% if role=='力宇' %}selected{% endif %}>🧑 力宇・假日回家型（家用 $6,000／月）</option>
-      <option value="0" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕・大學打工期（家用 $0／免分攤）</option>
-      <option value="10000">👩 迎昕・畢業全住大房（家用 $10,000／月）</option>
-      <option value="8000">🧑 力宇・未來退伍全住小房（家用 $8,000／月）</option>
+    <select id="modeSel" onchange="onModeChange()">
+      <option value="力宇|6000" {% if role!='迎昕' %}selected{% endif %}>🧑 力宇・假日回家型（固定家用 $6,000／月）</option>
+      <option value="迎昕|0" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕・大學打工期（家用 $0／免分攤）</option>
+      <option value="迎昕|10000">👩 迎昕・畢業全住大房（固定家用 $10,000／月）</option>
+      <option value="力宇|8000">🧑 力宇・未來退伍全住小房（固定家用 $8,000／月）</option>
     </select>
 
     <label class="fld-label">2. 輸入本月實領薪水（元）</label>
-    <input type="number" id="salaryInp" value="{% if role=='迎昕' %}14000{% else %}38000{% endif %}" min="0" step="500" oninput="recalc()">
+    <input type="number" id="salaryInp" value="{% if role=='迎昕' %}14000{% else %}38000{% endif %}" min="0" step="500" oninput="onSalaryOrSlider()">
     <div class="quick-chips">
       <button class="chip" type="button" onclick="setSal(12000)">打工 $12,000</button>
       <button class="chip" type="button" onclick="setSal(32000)">新鮮人 $32,000</button>
@@ -538,7 +542,10 @@ CALCULATOR_HTML = """<!DOCTYPE html>
     </div>
 
     <label class="fld-label">3. 先存進股票投資戶的比例：<span id="pctLbl" class="gold-txt" style="font-size:16px;">30%</span> <span id="pctMood" class="badge badge-mint" style="margin-left:6px;">黃金起跳</span></label>
-    <input type="range" id="savePct" min="10" max="60" step="5" value="30" oninput="recalc()" style="padding:0;accent-color:#38bdf8;">
+    <input type="range" id="savePct" min="5" max="75" step="5" value="30" oninput="onSalaryOrSlider()" style="padding:0;accent-color:#38bdf8;">
+
+    <label class="fld-label" style="margin-top:8px;">4. 本月決定投入「第一桶存金」金額（可拉上方滑桿或直接打整數）：</label>
+    <input type="number" id="saveInp" value="0" min="0" step="1000" oninput="onDirectSaveInput()">
   </div>
 
   <!-- 三桶金結果 -->
@@ -590,8 +597,35 @@ CALCULATOR_HTML = """<!DOCTYPE html>
       </div>
     </div>
     <div class="muted" style="margin-top:10px;">
-      💡 銀行設定小技巧：在你的薪轉銀行 App 設「發薪日＋1 天」自動轉出第一桶與第二桶，剩下留在戶頭的就能放心花！
+      💡 銀行設定小技巧：在你的薪轉銀行 App 把第一桶存金＋第二桶家用一次轉給媽媽帳戶，剩下留在戶頭的就能放心花！
     </div>
+  </div>
+
+  <!-- 💸 本月轉帳確認與一鍵通知媽媽 -->
+  <div class="card" style="border-color:rgba(245,158,11,0.55);background:linear-gradient(145deg,rgba(245,158,11,0.16),rgba(30,41,59,0.96));">
+    <div class="sec-title">💸 確認金額並完成轉帳・一鍵通知媽媽對帳</div>
+    <div class="muted" style="margin-bottom:10px;">
+      完成銀行轉帳後按下按鈕，系統會立刻通知媽媽 Sandy 對帳。媽媽點確認後，<b>存金會自動加入你的成長金庫（轉入元大滾複利）</b>，<b>家用也會自動點亮家庭透明帳本</b>！
+    </div>
+    <div style="background:rgba(15,23,42,0.65);border:1px solid rgba(255,255,255,0.10);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px;">
+      <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+        <span style="color:#7dd3fc;font-weight:700;">🟦 第一桶存金（進元大滾利）</span>
+        <b id="sumSaveTxt" style="color:#38bdf8;">$0</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+        <span style="color:#fde68a;font-weight:700;">🟧 第二桶家用（帶入透明開支）</span>
+        <b id="sumHomeTxt" style="color:#fbbf24;">$0</b>
+      </div>
+      <div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);font-size:15px;">
+        <span style="font-weight:800;color:#fff;">💰 本次轉帳總額</span>
+        <b id="sumTotalTxt" style="color:#34d399;font-size:17px;">NT$ 0</b>
+      </div>
+    </div>
+    <input type="text" id="trNote" placeholder="選填備註：例 12月轉帳、帳號末五碼..." style="margin-bottom:10px;">
+    <button id="trBtn" class="btn" type="button" onclick="submitTransferNotify()">
+      💸 我已轉帳 0 元（0 元存金 ＋ 0 元家用）
+    </button>
+    <div id="trDoneBox" style="display:none;margin-top:10px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);border-radius:12px;padding:11px 12px;font-size:13px;color:#d1fae5;line-height:1.6;"></div>
   </div>
 
   <div style="margin-top:16px;">
@@ -599,19 +633,59 @@ CALCULATOR_HTML = """<!DOCTYPE html>
   </div>
 </div>
 
+<div id="toast" class="toast"></div>
 <script>
 const R_ANNUAL = {{ cagr }} / 100.0;
-function setSal(v) { document.getElementById('salaryInp').value = v; recalc(); }
+let _curMember = '{{ "迎昕" if role=="迎昕" else "力宇" }}';
+let _curSave = 0;
+let _curHome = 0;
+
+function showCalcToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 3000);
+}
+function parseMode() {
+  const raw = document.getElementById('modeSel').value || '力宇|6000';
+  const parts = raw.split('|');
+  _curMember = parts[0] || '力宇';
+  _curHome = parseInt(parts[1], 10) || 0;
+}
+function setSal(v) {
+  document.getElementById('salaryInp').value = v;
+  onSalaryOrSlider();
+}
+function onModeChange() {
+  parseMode();
+  renderAll();
+}
+function onSalaryOrSlider() {
+  parseMode();
+  const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
+  const pct = parseInt(document.getElementById('savePct').value, 10) || 30;
+  _curSave = Math.round(sal * pct / 100);
+  document.getElementById('saveInp').value = _curSave;
+  renderAll();
+}
+function onDirectSaveInput() {
+  parseMode();
+  const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
+  _curSave = Math.max(0, parseInt(document.getElementById('saveInp').value, 10) || 0);
+  const pct = sal > 0 ? Math.round((_curSave / sal) * 100) : 0;
+  document.getElementById('savePct').value = Math.min(75, Math.max(5, pct));
+  renderAll(pct);
+}
 function fv(pmt, years) {
   const r = R_ANNUAL / 12.0;
   const n = years * 12;
   if (r === 0) return pmt * n;
   return Math.round(pmt * ((Math.pow(1 + r, n) - 1) / r));
 }
-function recalc() {
+function renderAll(overridePct) {
   const sal = Math.max(0, parseInt(document.getElementById('salaryInp').value, 10) || 0);
-  const home = parseInt(document.getElementById('modeSel').value, 10) || 0;
-  const pct = parseInt(document.getElementById('savePct').value, 10) || 30;
+  const home = _curHome;
+  const save = _curSave;
+  const pct = (overridePct !== undefined) ? overridePct : (parseInt(document.getElementById('savePct').value, 10) || 0);
 
   document.getElementById('pctLbl').textContent = pct + '%';
   const mood = document.getElementById('pctMood');
@@ -626,9 +700,9 @@ function recalc() {
     mood.className = 'badge';
   }
 
-  const save = Math.round(sal * pct / 100);
   const free = sal - save - home;
   const daily = Math.round(Math.max(free, 0) / 30);
+  const totalTransfer = save + home;
 
   document.getElementById('saveAmt').textContent = '$' + save.toLocaleString();
   document.getElementById('homeAmt').textContent = '$' + home.toLocaleString();
@@ -636,7 +710,7 @@ function recalc() {
   freeEl.textContent = (free < 0 ? '-$' : '$') + Math.abs(free).toLocaleString();
   freeEl.style.color = free < 0 ? '#fb7185' : '#34d399';
   document.getElementById('dailyTxt').textContent = free < 0
-    ? '⚠️ 超出本月薪資了，可微調先存比例'
+    ? '⚠️ 超出本月薪資了，可微調先存金額'
     : `平均每天可安心花 $${daily.toLocaleString()} 元，完全不用有罪惡感！`;
 
   const totalBar = Math.max(sal, save + home, 1);
@@ -646,8 +720,59 @@ function recalc() {
 
   document.getElementById('f5').textContent = (fv(save, 5) / 10000).toFixed(1) + ' 萬';
   document.getElementById('f10').textContent = (fv(save, 10) / 10000).toFixed(1) + ' 萬';
+
+  document.getElementById('sumSaveTxt').textContent = '$' + save.toLocaleString();
+  document.getElementById('sumHomeTxt').textContent = '$' + home.toLocaleString();
+  document.getElementById('sumTotalTxt').textContent = 'NT$ ' + totalTransfer.toLocaleString();
+  const btn = document.getElementById('trBtn');
+  if (!btn.dataset.sent) {
+    btn.textContent = `💸 我已轉帳 ${totalTransfer.toLocaleString()} 元（${save.toLocaleString()} 存金 ＋ ${home.toLocaleString()} 家用）`;
+  }
 }
-recalc();
+async function submitTransferNotify() {
+  const totalTransfer = _curSave + _curHome;
+  if (totalTransfer <= 0) {
+    alert('請先設定大於 0 元的存金或家用金額喔！');
+    return;
+  }
+  if (!confirm(`確認已完成銀行轉帳共 NT$ ${totalTransfer.toLocaleString()} 元嗎？\n• 第一桶存金：$${_curSave.toLocaleString()}\n• 第二桶家用：$${_curHome.toLocaleString()}\n\n按下確定後將立即發送 LINE 通知給媽媽 Sandy 對帳！`)) {
+    return;
+  }
+  const btn = document.getElementById('trBtn');
+  const note = document.getElementById('trNote').value.trim();
+  btn.disabled = true;
+  btn.textContent = '⏳ 正在傳送通知給媽媽...';
+  try {
+    const res = await fetch('/family/api/calc_transfer_notify', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        member: _curMember,
+        save_amt: _curSave,
+        home_amt: _curHome,
+        note: note
+      })
+    });
+    const d = await res.json();
+    if (d.ok) {
+      btn.dataset.sent = '1';
+      btn.textContent = '✅ 已通知媽媽 Sandy 對帳！';
+      const box = document.getElementById('trDoneBox');
+      box.style.display = 'block';
+      box.innerHTML = `🎉 <b>太棒了 ${_curMember}！已送出 NT$ ${totalTransfer.toLocaleString()} 元轉帳通知！</b><br>• 存金 $${_curSave.toLocaleString()}：媽媽對帳確認後會自動加入你的「成長金庫」並轉入元大滾複利。<br>• 家用 $${_curHome.toLocaleString()}：確認後將自動點亮「家庭透明帳本」本月盡責紀錄！`;
+      showCalcToast('🎉 已發送 LINE 通知給媽媽！');
+    } else {
+      alert(d.error || '送出失敗，請稍後再試');
+      btn.disabled = false;
+      renderAll();
+    }
+  } catch (e) {
+    alert('網路連線異常，請稍後再試');
+    btn.disabled = false;
+    renderAll();
+  }
+}
+onSalaryOrSlider();
 </script>
 </body>
 </html>
@@ -811,6 +936,27 @@ HOME_LEDGER_HTML = """<!DOCTYPE html>
         <div class="muted" style="font-size:10px;">{{ yingxin_status }}</div>
       </div>
     </div>
+  </div>
+
+  <!-- 🙌 本月家人責任分攤入帳紀錄（全家可見・互相激勵） -->
+  <div class="card" style="border-color:rgba(16,185,129,0.4);">
+    <div class="sec-title" style="color:#6ee7b7;">🙌 {{ month }} 家人家用分攤入帳紀錄（共同撐起這個家）</div>
+    {% set home_checkins = checkins | selectattr('public_amt', 'gt', 0) | list if checkins else [] %}
+    {% if home_checkins %}
+      {% for ck in home_checkins %}
+      <div class="row-item">
+        <div>
+          <div style="font-weight:800;font-size:14px;color:#f8fafc;">
+            {{ ck.member }} <span class="badge badge-mint" style="font-size:10px;padding:2px 7px;">✅ 已確認入帳</span>
+          </div>
+          <div class="muted">{{ ck.confirm_time or ck.month }}｜本月家用責任分攤已到位 🔥</div>
+        </div>
+        <div class="pos" style="font-weight:900;font-size:15px;">NT$ {{ "{:,}".format(ck.public_amt) }}</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">本月尚未有家用分攤入帳紀錄。從「📊 領薪先存後花」確認轉帳並經媽媽核對後，就會自動點亮在這裡互相激勵喔 ✨</div>
+    {% endif %}
   </div>
 
   <!-- 明細列表 -->
@@ -1242,16 +1388,17 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 1. 待確認的家用打卡 -->
+  <!-- 1. 待確認的轉帳與家用打卡 -->
   <div class="card">
-    <div class="sec-title">✅ 孩子家用打卡管理（一鍵確認＋密存愛心存摺）</div>
+    <div class="sec-title">✅ 孩子轉帳對帳管理（一鍵入庫＋帶入開支＋密存愛心存摺）</div>
     {% if checkins %}
       {% for c in checkins %}
       <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <b>{{ c.month }}｜{{ c.member }}</b>（公開家用 ${{ "{:,}".format(c.public_amt) }}）
-            <div class="muted">狀態：{{ c.status }}｜秘密回存：${{ "{:,}".format(c.secret_amt) }}</div>
+            <b>{{ c.month }}｜{{ c.member }}</b>（轉帳合計 <span class="gold-txt">${{ "{:,}".format(c.total_amt) }}</span>）
+            <div class="muted">🟦 第一桶存金：${{ "{:,}".format(c.save_amt) }} ｜ 🟧 公開家用：${{ "{:,}".format(c.public_amt) }}</div>
+            <div class="muted">狀態：{{ c.status }}｜秘密回存：${{ "{:,}".format(c.secret_amt) }}{% if c.public_note %}｜{{ c.public_note }}{% endif %}</div>
           </div>
           {% if c.status == '已確認' %}
             <span class="badge badge-mint">已確認</span>
@@ -1261,14 +1408,18 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
         </div>
         {% if c.status != '已確認' %}
         <div style="display:flex;gap:8px;">
-          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 確認收到並100%密存愛心存摺</button>
-          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">僅記補貼家用</button>
+          {% if c.public_amt > 0 %}
+          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 確認 ${{ "{:,}".format(c.total_amt) }}（入庫＋家用密存）</button>
+          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">入庫＋家用實貼</button>
+          {% else %}
+          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">✅ 確認收到存金 ${{ "{:,}".format(c.save_amt) }} 並入帳金庫</button>
+          {% endif %}
         </div>
         {% endif %}
       </div>
       {% endfor %}
     {% else %}
-      <div class="muted">目前還沒有孩子回報家用打卡紀錄。當力宇或迎昕在 LINE 點「我已轉帳本月家用」時，就會出現在這裡！</div>
+      <div class="muted">目前還沒有孩子回報轉帳紀錄。當力宇或迎昕在「先存後花計算器」按下「我已轉帳」時，LINE 與這裡都會同步出現！</div>
     {% endif %}
 
     <div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
