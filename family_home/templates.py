@@ -401,10 +401,8 @@ VAULT_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="nav-footer">
-    <a href="/family/calculator?role={{ member }}">📊 先存後花</a>
-    <a href="/family/home_ledger?role={{ member }}">🏡 養家帳本</a>
-    <a href="/family/charter">📜 理財公約</a>
+  <div style="margin-top:16px;">
+    <a class="btn btn-ghost" href="/family/calculator?role={{ member }}">📊 前往「領薪先存後花」計算器試算薪水分配</a>
   </div>
 </div>
 
@@ -416,7 +414,7 @@ async function syncLivePrices() {
     const r = await fetch('/family/api/sync_prices', {method: 'POST'});
     const d = await r.json();
     if (d.ok) location.reload();
-    else { alert(d.error || '同步失敗'); if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價'; } }
+    else { alert(d.error || '同步失敗'); if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價與配息'; } }
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價與配息'; }
   }
