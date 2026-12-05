@@ -965,12 +965,13 @@ def _mirror_sync(rec_id, category, item, amount, payer, date_str, cfg=None):
     return False
 
 
-def record_family_expense(date_str, category, item, amount, payer, note, recorder, img_hash=""):
+def record_family_expense(date_str, category, item, amount, payer, note, recorder, img_hash="", ledger_month=""):
     """寫入《小宇宙_養家月度帳本》（家庭一起記的主帳本），並依規則自動同步媽媽付款的部分到《表單回覆 1》"""
     ws = _ledger_ws()
     if not ws:
         return {"ok": False, "error": "試算表連線失敗"}
     date_str = _clean_date(date_str)
+    month_col = (ledger_month or "").strip() or tw_month()
     amount = int(amount)
     rec_id = f"EXP-{tw_now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:3]}"
     mirrored = False
@@ -979,7 +980,7 @@ def record_family_expense(date_str, category, item, amount, payer, note, recorde
     except Exception as e:
         logger.error(f"[Family] mirror sync error: {e}")
     ws.append_row(
-        [date_str, date_str[:7], category, item, amount, payer, note, rec_id, recorder, img_hash, "是" if mirrored else "否"],
+        [date_str, month_col, category, item, amount, payer, note, rec_id, recorder, img_hash, "是" if mirrored else "否"],
         value_input_option="USER_ENTERED",
     )
     return {
@@ -1303,10 +1304,11 @@ def build_home_ledger_card(role):
             ("🧑 力宇本月分攤", f"NT$ {ly_paid:,}" if ly_paid else "待家庭會議討論", "#059669" if ly_paid else "#64748B"),
             ("👩 迎昕本月狀態", f"NT$ {yx_paid:,}" if yx_paid else "學生期免分攤✨", "#0284C7"),
             ("---", "", ""),
-            ("", "公開呈現房貸、管理費、水電與全聯全家食材支出，讓一家三口一起看見家的重量 💛", "#475569"),
+            ("", "📸【直接拍照就能記帳！】請直接在本聊天室拍／傳發票、全聯收據或水電瓦斯帳單，AI 會自動辨識分類並計入本月總額！", "#BE123C"),
         ],
         [
-            {"type": "uri", "label": "📖 查看完整養家明細＆記一筆", "uri": f"{BASE_URL}/family/home_ledger?month={m}&role={urllib.parse.quote(role or '迎昕')}", "color": "#059669"},
+            {"type": "message", "label": "📸 拍照上傳／記帳說明", "text": "怎麼拍帳單", "color": "#D97706"},
+            {"type": "uri", "label": "📖 查看完整明細＆手動記一筆", "uri": f"{BASE_URL}/family/home_ledger?month={m}&role={urllib.parse.quote(role or '迎昕')}", "color": "#059669"},
         ]
     )
 
