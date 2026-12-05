@@ -1461,8 +1461,9 @@ def on_text(event):
                 ("", "請確認帳戶收到款項後，點選下方按鈕決定要秘密存入「媽媽愛心存摺」或純記補貼家用：", "#475569"),
             ],
             [
-                {"type": "message", "label": f"🎁 確認收到＋100%密存愛心存摺", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
-                {"type": "message", "label": "✅ 確認收到（僅記補貼家用）", "text": f"確認家用|{rec_id}|public", "style": "secondary", "color": "#E2E8F0"},
+                {"type": "message", "label": "🎁 收足（家用入秘密存摺）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
+                {"type": "message", "label": "✅ 收足（家用實貼開銷）", "text": f"確認家用|{rec_id}|public", "color": "#059669"},
+                {"type": "message", "label": "❌ 未收足（退回重填）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
             ]
         ))
         return
@@ -1908,14 +1909,14 @@ def api_calc_transfer_notify():
 
     if home_amt > 0:
         btns = [
-            {"type": "message", "label": f"🎁 已收足 ${total_amt:,}（入庫＋家用密存）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
-            {"type": "message", "label": f"✅ 已收足 ${total_amt:,}（入庫＋家用實貼）", "text": f"確認家用|{rec_id}|public", "color": "#059669"},
-            {"type": "message", "label": "❌ 尚未收足全額（退回請他確認）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
+            {"type": "message", "label": "🎁 收足（家用入秘密存摺）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
+            {"type": "message", "label": "✅ 收足（家用實貼開銷）", "text": f"確認家用|{rec_id}|public", "color": "#059669"},
+            {"type": "message", "label": "❌ 未收足（退回重填）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
         ]
     else:
         btns = [
-            {"type": "message", "label": f"✅ 已收足 ${save_amt:,} 並入帳金庫", "text": f"確認家用|{rec_id}|secret", "color": "#059669"},
-            {"type": "message", "label": "❌ 尚未收到款項（退回請他確認）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
+            {"type": "message", "label": "✅ 收足（存金入帳金庫）", "text": f"確認家用|{rec_id}|secret", "color": "#059669"},
+            {"type": "message", "label": "❌ 未收足（退回重填）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
         ]
 
     notify_mom(make_card(
