@@ -991,42 +991,54 @@ HOME_LEDGER_HTML = """<!DOCTYPE html>
   </div>
 
   <!-- 快速記一筆家用 / 全聯採買 -->
-  <div class="card">
-    <div class="sec-title">➕ 快速登記一筆家庭公費（全聯／水電／修繕）</div>
+  <div class="card" id="manual">
+    <div class="sec-title">✏️ 手動記一筆（沒有收據或發票也可以）</div>
+    <div class="muted" style="margin-bottom:8px;">📸 有收據、發票或水電瓦斯帳單？最快的方法是直接在 LINE 拍照傳給「迎力小宇宙」，AI 會自動辨識金額、分類和付款人。沒有收據的支出，就在這裡手填。</div>
     <label class="fld-label">分類</label>
     <select id="exCat">
-      <option value="全聯家庭食材">🛒 全聯家庭食材（全家共食公費）</option>
-      <option value="水電瓦斯網路">💡 水電瓦斯網路</option>
+      <option value="全聯家庭食材">🛒 全聯／食材採買（全家共食公費）</option>
+      <option value="電費">⚡ 電費</option>
+      <option value="水費">💧 水費</option>
+      <option value="瓦斯費">🔥 瓦斯費</option>
+      <option value="網路電信費">🌐 網路／電信費</option>
       <option value="日用品採買">🧻 日用品採買</option>
       <option value="家電修繕">🔧 家電／房屋修繕</option>
       <option value="家庭聚餐">🍽️ 家庭聚餐</option>
+      <option value="其他家用">📦 其他家用</option>
     </select>
     <label class="fld-label">品項說明</label>
     <input type="text" id="exItem" placeholder="例：全聯買水果青菜牛奶、台電電費...">
     <label class="fld-label">金額（元）</label>
     <input type="number" id="exAmt" placeholder="850" min="1">
-    <label class="fld-label">登記者／採買人</label>
+    <label class="fld-label">日期</label>
+    <input type="date" id="exDate">
+    <label class="fld-label">誰付的款？</label>
     <select id="exPayer">
-      <option value="媽媽 Sandy" {% if role=='Sandy' %}selected{% endif %}>媽媽 Sandy</option>
-      <option value="媽媽(迎昕採買)" {% if role=='迎昕' %}selected{% endif %}>迎昕幫家裡採買（刷媽媽卡）</option>
-      <option value="力宇" {% if role=='力宇' %}selected{% endif %}>力宇</option>
+      <option value="媽媽 Sandy" {% if role=='Sandy' %}selected{% endif %}>👑 媽媽 Sandy 付</option>
+      <option value="媽媽(迎昕採買)" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕幫忙採買（刷媽媽卡）</option>
+      <option value="媽媽(力宇採買)" {% if role=='力宇' %}selected{% endif %}>🧑 力宇幫忙採買（刷媽媽卡）</option>
+      <option value="迎昕">👩 迎昕自己付</option>
+      <option value="力宇">🧑 力宇自己付</option>
     </select>
+    <div class="muted" style="margin-top:6px;">💡 媽媽付款的家用支出，會自動同步到媽媽自己的生活開銷記錄，不用重複記帳。</div>
     <button class="btn btn-mint" style="margin-top:14px;" onclick="addExpense()">💾 記進汐止養家帳本</button>
   </div>
 
 </div>
 <div id="toast" class="toast"></div>
 <script>
+document.getElementById('exDate').value = new Date(new Date().getTime() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 async function addExpense() {
   const category = document.getElementById('exCat').value;
   const item = document.getElementById('exItem').value.trim() || category;
   const amount = parseInt(document.getElementById('exAmt').value, 10) || 0;
   const payer = document.getElementById('exPayer').value;
+  const date = document.getElementById('exDate').value;
   if (amount <= 0) { alert('請輸入正確金額喔！'); return; }
   const res = await fetch('/family/api/add_expense', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({category, item, amount, payer, month: '{{ month }}'})
+    body: JSON.stringify({category, item, amount, payer, date})
   });
   const data = await res.json();
   if (data.ok) {

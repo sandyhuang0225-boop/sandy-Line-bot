@@ -8,6 +8,7 @@ import re
 import json
 import time
 import uuid
+import hashlib
 import base64
 import logging
 import tempfile
@@ -460,6 +461,7 @@ def load_config():
         "reward_low": 5000,
         "unlock_rule": "滿30歲，或買房頭期款／成家／進修創業經媽媽同意",
         "cagr": 7,
+        "mirror_start": "2027-01-01",
     }
     ws = get_ws("小宇宙_成員與設定")
     if not ws:
@@ -487,6 +489,7 @@ def load_config():
         "媽媽收款銀行": ("bank_name", str),
         "媽媽收款銀行代號": ("bank_code", str),
         "媽媽收款帳號": ("bank_account", str),
+        "家庭帳本同步起始日": ("mirror_start", str),
     }
     try:
         rows = ws.get_all_values()
@@ -728,13 +731,16 @@ def load_home_expenses(target_month=None):
     months.add(cur_m)
     if not ws:
         return items, sorted(months, reverse=True)
+    fixed_seen = set()
     try:
         for r in ws.get_all_values()[1:]:
             if len(r) < 5 or not r[0].strip():
                 continue
-            r = r + [""] * (7 - len(r))
+            r = r + [""] * (11 - len(r))
             m = r[1].strip() or r[0].strip()[:7]
             months.add(m)
+            if r[2].strip() in ("房屋貸款", "社區管理費"):
+                fixed_seen.add((m, r[2].strip()))
             if target_month and m != target_month:
                 continue
             items.append({
@@ -745,7 +751,26 @@ def load_home_expenses(target_month=None):
                 "amount": parse_int(r[4], 0),
                 "payer": r[5].strip() or "媽媽 Sandy",
                 "note": r[6].strip(),
+                "id": r[7].strip(),
+                "recorder": r[8].strip(),
             })
+        # 2027/01 起：房貸與管理費每月自動帶入（不需手動記，也不會重複寫入試算表）
+        cfg = load_config()
+        y, mo = 2027, 1
+        while f"{y}-{mo:02d}" <= cur_m:
+            mk = f"{y}-{mo:02d}"
+            months.add(mk)
+            if not target_month or mk == target_month:
+                for cat, label, amt in (("房屋貸款", "汐止家每月房貸", cfg["mortgage"]), ("社區管理費", "汐止家每月管理費", cfg["mgmt_fee"])):
+                    if (mk, cat) not in fixed_seen and amt > 0:
+                        items.append({
+                            "date": f"{mk}-01", "month": mk, "category": cat, "item": label,
+                            "amount": amt, "payer": "媽媽 Sandy", "note": "每月固定・自動帶入",
+                            "id": "", "recorder": "",
+                        })
+            mo += 1
+            if mo > 12:
+                y, mo = y + 1, 1
     except Exception as e:
         logger.error(f"[Family] load_home_expenses error: {e}")
     return items, sorted(months, reverse=True)
@@ -813,47 +838,293 @@ def load_learning():
     return items
 
 
-# ==================== Gemini 發票辨識（可選）====================
-def analyze_family_receipt(image_bytes):
-    if not GEMINI_API_KEY:
-        return None
+# ==================== 家庭透明帳本：記帳核心（拍照 / 一行字 / 網頁手填 共用）====================
+EXP_GROCERY = "全聯家庭食材"
+EXPENSE_CATEGORIES = [
+    "全聯家庭食材", "電費", "水費", "瓦斯費", "網路電信費",
+    "日用品採買", "家電修繕", "家庭聚餐", "其他家用",
+]
+# 這些分類一律視為「媽媽的卡／媽媽付」（全聯食材、水電瓦斯網路、房貸、管理費）
+MOM_PAID_CATS = {
+    "全聯家庭食材", "電費", "水費", "瓦斯費", "網路電信費",
+    "水電瓦斯網路", "房屋貸款", "社區管理費",
+}
+# 房貸／管理費已另有《2027_支出追蹤》管理，不寫入生活開銷記錄，避免重複
+MIRROR_EXCLUDE_CATS = {"房屋貸款", "社區管理費"}
+# 家庭分類 → 妳《表單回覆 1》既有的類別（餐飲／生活用品／其他／娛樂／停車／交通／醫療）
+PERSONAL_CAT_MAP = {
+    "全聯家庭食材": "餐飲", "家庭聚餐": "餐飲",
+    "電費": "其他", "水費": "其他", "瓦斯費": "其他", "網路電信費": "其他",
+    "水電瓦斯網路": "其他",
+    "日用品採買": "生活用品", "家電修繕": "生活用品", "其他家用": "生活用品",
+}
+_LEDGER_HEADER_OK = False
+
+
+def is_mom_payer(payer):
+    return str(payer or "").strip().startswith("媽媽")
+
+
+def make_payer(recorder, mom_paid, category=""):
+    """依登記人與是否媽媽付款，產生『付款人』顯示字串"""
+    kid = recorder if recorder in ("迎昕", "力宇") else ""
+    if mom_paid:
+        if not kid:
+            return "媽媽 Sandy"
+        verb = "採買" if category in ("全聯家庭食材", "日用品採買", "家庭聚餐") else "代記"
+        return f"媽媽({kid}{verb})"
+    return kid or "媽媽 Sandy"
+
+
+def default_payer(category, recorder):
+    mom_paid = (recorder == "Sandy") or (category in MOM_PAID_CATS)
+    return make_payer(recorder, mom_paid, category)
+
+
+def _ledger_ws():
+    global _LEDGER_HEADER_OK
+    ws = get_ws("小宇宙_養家月度帳本")
+    if ws and not _LEDGER_HEADER_OK:
+        try:
+            if ws.col_count < 11:
+                ws.resize(cols=11)
+            hdr = ws.row_values(1)
+            if len(hdr) < 11 or hdr[7].strip() != "紀錄ID":
+                ws.update(range_name="H1:K1", values=[["紀錄ID", "登記人", "圖片雜湊", "同步生活開銷"]], value_input_option="USER_ENTERED")
+            _LEDGER_HEADER_OK = True
+        except Exception as e:
+            logger.warning(f"[Family] ledger header init failed: {e}")
+    return ws
+
+
+def _excel_serial(dt):
+    base = datetime(1899, 12, 30)
+    d = dt.replace(tzinfo=None) - base
+    return d.days + d.seconds / 86400.0
+
+
+def _clean_date(s):
+    """驗證日期；不合理（空白、未來、超過 120 天前）一律回今天"""
+    s = str(s or "").strip().replace("/", "-")
     try:
-        b64_img = base64.b64encode(image_bytes).decode("utf-8")
-        prompt = """
-你是台灣家庭記帳收據辨識專家。請辨識圖片中的「最終實付總金額」、「主要購買品項（10字內）」與「分類」。
-分類僅限 5 選 1：全聯家庭食材、水電瓦斯網路、日用品採買、家電修繕、家庭聚餐。
-請只回傳純 JSON，不要任何額外文字：
-{"item": "全聯水果青菜牛奶", "amount": 850, "category": "全聯家庭食材"}
-"""
-        body = {
-            "contents": [{
-                "parts": [
-                    {"text": prompt},
-                    {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}}
-                ]
-            }],
-            "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"}
-        }
-        for model in ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"]:
-            try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
-                req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=12) as resp:
-                    res = json.loads(resp.read().decode("utf-8"))
-                    txt = res["candidates"][0]["content"]["parts"][0]["text"]
-                    txt = re.sub(r"```json\s*|\s*```", "", txt).strip()
-                    d = json.loads(txt)
-                    if parse_int(d.get("amount"), 0) > 0:
-                        return {
-                            "item": str(d.get("item", "家庭採買")).strip(),
-                            "amount": parse_int(d.get("amount"), 0),
-                            "category": str(d.get("category", "全聯家庭食材")).strip(),
-                        }
-            except Exception:
-                continue
+        d = datetime.strptime(s[:10], "%Y-%m-%d").date()
+        today = tw_now().date()
+        if d > today + timedelta(days=1) or d < today - timedelta(days=120):
+            return tw_today()
+        return d.strftime("%Y-%m-%d")
+    except Exception:
+        return tw_today()
+
+
+def _mirror_should(category, payer, date_str, cfg):
+    return (
+        is_mom_payer(payer)
+        and category not in MIRROR_EXCLUDE_CATS
+        and str(date_str) >= str(cfg.get("mirror_start", "2027-01-01"))
+    )
+
+
+def _mirror_find_row(ws2, rec_id):
+    try:
+        for i, v in enumerate(ws2.col_values(5), start=1):
+            if rec_id and rec_id in v:
+                return i
     except Exception as e:
-        logger.error(f"[Family] Gemini OCR error: {e}")
-    return None
+        logger.warning(f"[Family] mirror find failed: {e}")
+    return 0
+
+
+def _mirror_sync(rec_id, category, item, amount, payer, date_str, cfg=None):
+    """把『媽媽付款』的家用支出，同步（新增／更新／刪除）到妳自己的《表單回覆 1》生活開銷記錄。回傳是否已同步"""
+    cfg = cfg or load_config()
+    ws2 = get_ws("表單回覆 1")
+    if not ws2:
+        return False
+    want = _mirror_should(category, payer, date_str, cfg)
+    row = _mirror_find_row(ws2, rec_id)
+    pcat = PERSONAL_CAT_MAP.get(category, "生活用品")
+    note = f"來自家庭帳本｜{item}｜{rec_id}"
+    if want and not row:
+        try:
+            ts = datetime.strptime(date_str, "%Y-%m-%d").replace(hour=tw_now().hour, minute=tw_now().minute, second=tw_now().second)
+        except Exception:
+            ts = tw_now()
+        res = ws2.append_row([_excel_serial(ts), amount, pcat, "自己", note, "是", amount], value_input_option="USER_ENTERED")
+        try:
+            m = re.search(r"!A(\d+)", str(res.get("updates", {}).get("updatedRange", "")))
+            if m:
+                ws2.format(f"A{m.group(1)}", {"numberFormat": {"type": "DATE_TIME", "pattern": "yyyy/m/d am/pm h:mm:ss"}})
+        except Exception:
+            pass
+        return True
+    if want and row:
+        ws2.update(range_name=f"B{row}:G{row}", values=[[amount, pcat, "自己", note, "是", amount]], value_input_option="USER_ENTERED")
+        return True
+    if (not want) and row:
+        ws2.delete_rows(row)
+    return False
+
+
+def record_family_expense(date_str, category, item, amount, payer, note, recorder, img_hash=""):
+    """寫入《小宇宙_養家月度帳本》（家庭一起記的主帳本），並依規則自動同步媽媽付款的部分到《表單回覆 1》"""
+    ws = _ledger_ws()
+    if not ws:
+        return {"ok": False, "error": "試算表連線失敗"}
+    date_str = _clean_date(date_str)
+    amount = int(amount)
+    rec_id = f"EXP-{tw_now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:3]}"
+    mirrored = False
+    try:
+        mirrored = _mirror_sync(rec_id, category, item, amount, payer, date_str)
+    except Exception as e:
+        logger.error(f"[Family] mirror sync error: {e}")
+    ws.append_row(
+        [date_str, date_str[:7], category, item, amount, payer, note, rec_id, recorder, img_hash, "是" if mirrored else "否"],
+        value_input_option="USER_ENTERED",
+    )
+    return {
+        "ok": True, "id": rec_id, "date": date_str, "category": category, "item": item,
+        "amount": amount, "payer": payer, "mirrored": mirrored, "recorder": recorder,
+    }
+
+
+def _ledger_find(rec_id):
+    ws = _ledger_ws()
+    if not ws or not rec_id:
+        return None, 0, None
+    try:
+        for i, v in enumerate(ws.col_values(8), start=1):
+            if v.strip() == rec_id:
+                return ws, i, ws.row_values(i) + [""] * 11
+    except Exception as e:
+        logger.warning(f"[Family] ledger find failed: {e}")
+    return ws, 0, None
+
+
+def undo_family_expense(rec_id, role):
+    ws, row, vals = _ledger_find(rec_id)
+    if not row:
+        return False, "找不到這筆紀錄（可能已經撤銷過囉）"
+    if role != "Sandy" and vals[8].strip() != role:
+        return False, "只有登記人本人或媽媽可以撤銷這筆喔"
+    try:
+        _mirror_sync(rec_id, vals[2].strip(), vals[3].strip(), parse_int(vals[4], 0), "不同步", vals[0].strip())
+    except Exception as e:
+        logger.error(f"[Family] undo mirror error: {e}")
+    ws.delete_rows(row)
+    return True, f"🗑️ 已撤銷：{vals[3].strip()} NT$ {parse_int(vals[4], 0):,}"
+
+
+def toggle_expense_payer(rec_id, role):
+    ws, row, vals = _ledger_find(rec_id)
+    if not row:
+        return False, "找不到這筆紀錄", None
+    recorder = vals[8].strip()
+    if role != "Sandy" and recorder != role:
+        return False, "只有登記人本人或媽媽可以修改付款人喔", None
+    category, item = vals[2].strip(), vals[3].strip()
+    amount, date_str = parse_int(vals[4], 0), vals[0].strip()
+    new_payer = make_payer(recorder, not is_mom_payer(vals[5]), category)
+    mirrored = False
+    try:
+        mirrored = _mirror_sync(rec_id, category, item, amount, new_payer, date_str)
+    except Exception as e:
+        logger.error(f"[Family] toggle mirror error: {e}")
+    ws.update(range_name=f"F{row}", values=[[new_payer]], value_input_option="USER_ENTERED")
+    ws.update(range_name=f"K{row}", values=[["是" if mirrored else "否"]], value_input_option="USER_ENTERED")
+    return True, new_payer, {"id": rec_id, "category": category, "item": item, "amount": amount,
+                              "date": date_str, "payer": new_payer, "mirrored": mirrored, "recorder": recorder}
+
+
+def build_expense_card(rec, viewer_role, headline="🧾 已記進家庭透明帳本"):
+    rows = [
+        ("📝 品項", rec["item"], "#0F172A"),
+        ("🏷️ 分類", rec["category"], "#D97706"),
+        ("💰 金額", f"NT$ {rec['amount']:,}", "#BE123C"),
+        ("📅 日期", rec["date"], "#334155"),
+        ("💳 付款人", rec["payer"], "#059669" if is_mom_payer(rec["payer"]) else "#0284C7"),
+    ]
+    if viewer_role == "Sandy" and rec.get("mirrored"):
+        rows.append(("📒 生活開銷記錄", "已同步（來自家庭帳本）", "#7C3AED"))
+    rows.extend([
+        ("---", "", ""),
+        ("", "AI 辨識若有誤，可點下方「撤銷」重拍，或改付款人；沒有收據的支出請用「手動記帳」。", "#64748B"),
+    ])
+    other = "改成自己付" if is_mom_payer(rec["payer"]) else "改成媽媽付"
+    btns = []
+    if rec.get("recorder") in ("迎昕", "力宇"):
+        btns.append({"type": "message", "label": f"🔁 {other}", "text": f"改付款人|{rec['id']}", "color": "#0284C7"})
+    btns.extend([
+        {"type": "message", "label": "🗑️ 撤銷這筆", "text": f"撤銷記帳|{rec['id']}", "style": "secondary", "color": "#E2E8F0"},
+        {"type": "uri", "label": "📖 查看家庭透明帳本", "uri": f"{BASE_URL}/family/home_ledger?role={urllib.parse.quote(viewer_role or '迎昕')}", "color": "#059669"},
+    ])
+    return make_card(
+        f"已記帳 {rec['item']} NT$ {rec['amount']:,}",
+        headline,
+        "#064E3B",
+        rows,
+        btns,
+    )
+
+
+# ==================== Gemini 發票／帳單辨識 ====================
+def analyze_family_receipt(image_bytes, mime_type="image/jpeg"):
+    """回傳 dict：ok / is_receipt / amount / item / category / date / period / error"""
+    if not GEMINI_API_KEY:
+        return {"ok": False, "error": "no_key"}
+    b64_img = base64.b64encode(image_bytes).decode("utf-8")
+    today = tw_today()
+    cats = "、".join(EXPENSE_CATEGORIES)
+    prompt = f"""
+你是台灣家庭記帳收據辨識專家。請判斷這張圖片是不是「收據／發票／電子發票載具截圖／水電瓦斯網路電信帳單／繳費證明」。
+若是，請辨識：
+- amount：最終實付總金額或帳單應繳總金額（正整數，不含千分位逗號；多個金額時取「實付／應付總計」）
+- item：主要品項摘要（10 字內，例如「全聯水果青菜牛奶」「台電電費」）
+- category：只能從這幾個選一個：{cats}
+  （全聯、超市、菜市場、食材 → 全聯家庭食材；台電 → 電費；自來水 → 水費；瓦斯 → 瓦斯費；網路、電信、第四台 → 網路電信費；衛生紙清潔用品 → 日用品採買；修理、家電 → 家電修繕；餐廳 → 家庭聚餐；其餘 → 其他家用）
+- date：消費日期或帳單日期，格式 YYYY-MM-DD（看不出來請填空字串，今天是 {today}）
+- period：若是水電瓦斯等雙月帳單，填計費期間（例如 2027/01~2027/02），否則空字串
+若不是收據或帳單（例如證照、風景、人物照），is_receipt 填 false，其餘填空。
+請只回傳純 JSON，不要任何額外文字：
+{{"is_receipt": true, "item": "全聯水果青菜牛奶", "amount": 850, "category": "全聯家庭食材", "date": "{today}", "period": ""}}
+"""
+    body = {
+        "contents": [{"parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": mime_type or "image/jpeg", "data": b64_img}},
+        ]}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"},
+    }
+    last_err = "辨識失敗"
+    for model in ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+            req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            txt = res["candidates"][0]["content"]["parts"][0]["text"]
+            txt = re.sub(r"```json\s*|\s*```", "", txt).strip()
+            d = json.loads(txt)
+            if not d.get("is_receipt", True):
+                return {"ok": True, "is_receipt": False}
+            amt = parse_int(d.get("amount"), 0)
+            if amt <= 0:
+                last_err = "看不出金額"
+                continue
+            cat = str(d.get("category", "")).strip()
+            if cat not in EXPENSE_CATEGORIES:
+                cat = "其他家用"
+            return {
+                "ok": True, "is_receipt": True, "amount": amt,
+                "item": (str(d.get("item", "")).strip() or "家庭支出")[:20],
+                "category": cat, "date": str(d.get("date", "")).strip(),
+                "period": str(d.get("period", "")).strip(),
+            }
+        except Exception as e:
+            last_err = str(e)
+            continue
+    logger.error(f"[Family] Gemini receipt OCR failed: {last_err}")
+    return {"ok": False, "error": last_err}
 
 
 # ==================== LINE Flex 卡片建構 ====================
@@ -1208,35 +1479,73 @@ def on_image(event):
         threading.Thread(target=_async_child_vision, daemon=True).start()
         return
 
+    if role not in ("Sandy", "迎昕", "力宇"):
+        line_bot_api.reply_message(event.reply_token, build_welcome_binding_card())
+        return
+
+    # 📸 收據／發票／水電瓦斯帳單：先立刻回覆，再由背景 AI 辨識後推送確認卡（避免 LINE 逾時）
     try:
-        content = line_bot_api.get_message_content(event.message.id)
-        img_bytes = b"".join(content.iter_content())
-        parsed = analyze_family_receipt(img_bytes)
-        if parsed:
-            ws = get_ws("小宇宙_養家月度帳本")
-            payer = "媽媽(迎昕採買)" if role == "迎昕" else ("媽媽 Sandy" if role == "Sandy" else role)
-            note = "全家公費食材・感謝迎昕採買" if role == "迎昕" else "拍照自動辨識記帳"
-            if ws:
-                ws.append_row([tw_today(), tw_month(), parsed["category"], parsed["item"], parsed["amount"], payer, note], value_input_option="USER_ENTERED")
-            msg = (
-                f"📸 收到收據照片！AI 已自動記進汐止養家帳本：\n"
-                f"• 品項：{parsed['item']}\n"
-                f"• 分類：{parsed['category']}\n"
-                f"• 金額：NT$ {parsed['amount']:,}\n"
-                f"• 登記：{payer}\n"
-                f"（若金額有誤差，可點下方「養家帳本」檢視或直接輸入「全聯 金額」補記喔！）"
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="📸 收到照片！AI 正在辨識收據／帳單，約 3～5 秒後回傳確認卡片…"))
+    except Exception as re_err:
+        logger.error(f"[Family] Reply receipt ack err: {re_err}")
+
+    def _async_receipt():
+        try:
+            content = line_bot_api.get_message_content(event.message.id)
+            img_bytes = b"".join(content.iter_content())
+            img_hash = hashlib.sha1(img_bytes).hexdigest()[:16]
+
+            # 同一張圖重複傳 → 提醒，不重複記帳
+            ws_l = _ledger_ws()
+            if ws_l:
+                try:
+                    if img_hash in ws_l.col_values(10):
+                        line_bot_api.push_message(uid, TextSendMessage(text="🔁 這張收據已經記過囉，不會重複記帳！若要重記，請先到上一張確認卡按「撤銷這筆」。"))
+                        return
+                except Exception:
+                    pass
+
+            parsed = analyze_family_receipt(img_bytes)
+            if not parsed.get("ok"):
+                if parsed.get("error") == "no_key":
+                    tip = "AI 辨識功能尚未啟用"
+                else:
+                    tip = "這次沒辨識成功"
+                line_bot_api.push_message(uid, TextSendMessage(
+                    text=f"⚠️ {tip}。\n沒關係，直接打字記帳最快：例如「全聯 850」「電費 1850」；沒有收據的支出，輸入「手動記帳」就能用網頁手填 ✏️"
+                ))
+                return
+            if not parsed.get("is_receipt"):
+                line_bot_api.push_message(uid, TextSendMessage(
+                    text="📷 這張看起來不是收據或帳單，所以沒有記帳。\n如果是證照照片，請點「學習獎勵」送出申請喔 🏆"
+                ))
+                return
+
+            category = parsed["category"]
+            payer = default_payer(category, role)
+            note_parts = []
+            if is_mom_payer(payer) and role in ("迎昕", "力宇"):
+                note_parts.append(f"{role}協助採買・刷媽媽卡" if category in ("全聯家庭食材", "日用品採買", "家庭聚餐") else f"{role}代為登記")
+            else:
+                note_parts.append("拍照 AI 辨識記帳")
+            if parsed.get("period"):
+                note_parts.append(f"計費期間 {parsed['period']}")
+            rec = record_family_expense(
+                parsed.get("date", ""), category, parsed["item"], parsed["amount"],
+                payer, "｜".join(note_parts), role, img_hash,
             )
-            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg))
-        else:
-            line_bot_api.reply_message(
-                event.reply_token,
-                TextSendMessage(
-                    text="📸 收到您的照片囉！\n如果是收據／全聯發票，請直接補打一行字（例如：「全聯 850」或「電費 1200」），我 1 秒就幫您記進汐止養家透明帳本！\n如果是證照照片，請點「學習獎勵」送出申請讓媽媽核發獎金 🏆"
-                )
-            )
-    except Exception as e:
-        logger.error(f"[Family] Image handler error: {e}")
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="📸 收到照片！如需記帳請直接打「全聯 金額」例如：全聯 850"))
+            if not rec.get("ok"):
+                line_bot_api.push_message(uid, TextSendMessage(text=f"⚠️ 記帳失敗：{rec.get('error')}"))
+                return
+            line_bot_api.push_message(uid, build_expense_card(rec, role, "📸 AI 已自動記進家庭帳本"))
+        except Exception as ex:
+            logger.error(f"[Family] Receipt async error: {ex}")
+            try:
+                line_bot_api.push_message(uid, TextSendMessage(text="⚠️ 收據辨識發生問題，請直接打字記帳，例如：全聯 850；或輸入「手動記帳」手填。"))
+            except Exception:
+                pass
+
+    threading.Thread(target=_async_receipt, daemon=True).start()
 
 
 @handler.add(MessageEvent, message=TextMessage)
@@ -1479,28 +1788,53 @@ def on_text(event):
         return
 
     # 5. 一行字快速記帳（例如：全聯 850、水電 1200、買菜 630）
-    m_exp = re.match(r"^(全聯|買菜|食材|水果|超市|家樂福|好市多|水費|電費|水電|瓦斯|網路|管理費|房貸|日用品|修繕|聚餐|家用)[\s:：]*([^\d]*)\s*(\d+)$", txt)
-    if m_exp:
+    if txt.startswith("撤銷記帳|") and role in ("Sandy", "迎昕", "力宇"):
+        ok, msg = undo_family_expense(txt.split("|", 1)[1].strip(), role)
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=msg if ok else f"⚠️ {msg}"))
+        return
+
+    if txt.startswith("改付款人|") and role in ("Sandy", "迎昕", "力宇"):
+        ok, new_payer, rec = toggle_expense_payer(txt.split("|", 1)[1].strip(), role)
+        if ok:
+            line_bot_api.reply_message(event.reply_token, build_expense_card(rec, role, "🔁 已更新付款人"))
+        else:
+            line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ {new_payer}"))
+        return
+
+    if txt in ("手動記帳", "手动记帐", "記一筆", "手動記一筆", "沒有收據", "沒有發票") and role in ("Sandy", "迎昕", "力宇"):
+        line_bot_api.reply_message(event.reply_token, make_card(
+            "手動記帳",
+            "✏️ 沒有收據？手動記一筆",
+            "#064E3B",
+            [("", "沒有收據或發票的支出，也可以在這裡手填金額、分類與日期，一樣會記進家庭透明帳本。", "#334155"),
+             ("", "💡 也可以直接在聊天室打字：全聯 850、電費 1850、買菜 620", "#64748B")],
+            [{"type": "uri", "label": "✏️ 開啟手動記帳表單", "uri": f"{BASE_URL}/family/home_ledger?role={urllib.parse.quote(role)}#manual", "color": "#059669"}],
+        ))
+        return
+
+    m_exp = re.match(r"^(全聯|買菜|食材|水果|超市|家樂福|好市多|水費|電費|水電|瓦斯|網路|電信|管理費|房貸|日用品|修繕|聚餐|家用)[\s:：]*([^\d]*)\s*(\d+)\s*元?$", txt)
+    if m_exp and role in ("Sandy", "迎昕", "力宇"):
         kw, extra, amt_str = m_exp.group(1), m_exp.group(2).strip(), m_exp.group(3)
         amt = parse_int(amt_str, 0)
         if amt > 0:
             cat_map = {
                 "全聯": "全聯家庭食材", "買菜": "全聯家庭食材", "食材": "全聯家庭食材",
                 "水果": "全聯家庭食材", "超市": "全聯家庭食材", "家樂福": "全聯家庭食材", "好市多": "全聯家庭食材",
-                "水費": "水電瓦斯網路", "電費": "水電瓦斯網路", "水電": "水電瓦斯網路", "瓦斯": "水電瓦斯網路", "網路": "水電瓦斯網路",
+                "水費": "水費", "電費": "電費", "水電": "電費", "瓦斯": "瓦斯費", "網路": "網路電信費", "電信": "網路電信費",
                 "管理費": "社區管理費", "房貸": "房屋貸款", "日用品": "日用品採買", "修繕": "家電修繕", "聚餐": "家庭聚餐", "家用": "日用品採買"
             }
             cat = cat_map.get(kw, "全聯家庭食材")
             item_name = f"{kw}{extra}" if extra else kw
-            payer = "媽媽(迎昕採買)" if role == "迎昕" else ("媽媽 Sandy" if role == "Sandy" else (role or "媽媽 Sandy"))
-            note = "全家公費食材・感謝迎昕採買" if role == "迎昕" else "LINE 一行快速記帳"
-            ws = get_ws("小宇宙_養家月度帳本")
-            if ws:
-                ws.append_row([tw_today(), tw_month(), cat, item_name, amt, payer, note], value_input_option="USER_ENTERED")
-            line_bot_api.reply_message(
-                event.reply_token,
-                TextSendMessage(text=f"✅ 已記進汐止養家透明帳本！\n• 品項：{item_name}（{cat}）\n• 金額：NT$ {amt:,}\n• 登記：{payer}\n辛苦採買／記帳了 💛")
-            )
+            payer = default_payer(cat, role)
+            if is_mom_payer(payer) and role in ("迎昕", "力宇"):
+                note = f"{role}協助採買・刷媽媽卡" if cat in ("全聯家庭食材", "日用品採買", "家庭聚餐") else f"{role}代為登記"
+            else:
+                note = "LINE 一行快速記帳"
+            rec = record_family_expense(tw_today(), cat, item_name, amt, payer, note, role)
+            if rec.get("ok"):
+                line_bot_api.reply_message(event.reply_token, build_expense_card(rec, role, "✅ 已記進家庭透明帳本"))
+            else:
+                line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ 記帳失敗：{rec.get('error')}"))
             return
 
     # 預設友善指引
@@ -1893,19 +2227,26 @@ def api_learning_apply():
 @family_bp.route("/api/add_expense", methods=["POST"])
 def api_add_expense():
     d = request.get_json(silent=True) or {}
-    category = str(d.get("category", "全聯家庭食材")).strip()
-    item = str(d.get("item", category)).strip()
+    category = str(d.get("category", EXP_GROCERY)).strip()
+    if category not in EXPENSE_CATEGORIES:
+        category = "其他家用"
+    item = str(d.get("item", category)).strip() or category
     amount = parse_int(d.get("amount", 0), 0)
-    payer = str(d.get("payer", "媽媽 Sandy")).strip()
-    month = str(d.get("month", tw_month())).strip() or tw_month()
+    payer = str(d.get("payer", "媽媽 Sandy")).strip() or "媽媽 Sandy"
+    recorder = str(d.get("recorder", "")).strip()
+    if recorder not in ("Sandy", "迎昕", "力宇"):
+        recorder = "迎昕" if "迎昕" in payer else ("力宇" if "力宇" in payer else "Sandy")
+    date_str = str(d.get("date", "")).strip() or tw_today()
     if amount <= 0:
         return jsonify({"ok": False, "error": "金額須大於 0"}), 400
-    ws = get_ws("小宇宙_養家月度帳本")
-    if not ws:
-        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
-    note = "全家公費食材・感謝迎昕採買" if "迎昕" in payer else "手機網頁登記"
-    ws.append_row([tw_today(), month, category, item, amount, payer, note], value_input_option="USER_ENTERED")
-    return jsonify({"ok": True})
+    if is_mom_payer(payer) and recorder in ("迎昕", "力宇"):
+        note = f"{recorder}協助採買・刷媽媽卡" if category in ("全聯家庭食材", "日用品採買", "家庭聚餐") else f"{recorder}代為登記"
+    else:
+        note = "網頁手動登記（無收據亦可）"
+    rec = record_family_expense(date_str, category, item, amount, payer, note, recorder)
+    if not rec.get("ok"):
+        return jsonify(rec), 500
+    return jsonify({"ok": True, "id": rec["id"]})
 
 
 @family_bp.route("/api/calc_transfer_notify", methods=["POST"])
