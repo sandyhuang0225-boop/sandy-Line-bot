@@ -1367,24 +1367,30 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     <a class="pill-btn secret-pill" href="/family/mom_secret?key={{ admin_key }}">🎁 秘密愛心存摺</a>
   </div>
 
-  <!-- 隱藏愛心存摺總覽 -->
+  <!-- 隱藏愛心存摺總覽（年度責任感達成＆年終回饋金統計） -->
   <div class="card card-secret">
-    <div style="display:flex;justify-content:space-between;align-items:center;">
-      <span style="font-size:14px;font-weight:800;color:#fecdd3;">🎁 媽媽秘密愛心存摺（孝親家用秘密回存總庫）</span>
-      <span class="badge badge-rose">絕密驚喜</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:14px;font-weight:800;color:#fecdd3;">🎁 媽媽秘密愛心存摺（{{ sel_year }} 年度責任感＆回饋金）</span>
+      <select onchange="location.href='/family/mom_secret?key={{ admin_key }}&year='+this.value" style="width:auto;padding:4px 10px;font-size:12px;background:rgba(15,23,42,0.75);border-color:rgba(251,113,133,0.5);">
+        {% for y in years %}
+        <option value="{{ y }}" {% if y==sel_year %}selected{% endif %}>{{ y }} 年度</option>
+        {% endfor %}
+      </select>
     </div>
-    <div class="hero-num">NT$ {{ "{:,}".format(secret_total) }}</div>
+    <div class="hero-num">NT$ {{ "{:,}".format(year_total) }}</div>
     <div class="muted" style="color:#ffe4e6;">
-      孩子們以為每月交的 6,000／10,000 家用都貼進房貸了，其實媽媽一毛都沒花，全部幫他們悄悄存下來，留到未來買房／成家那天開箱給他們大驚喜！
+      自動幫媽媽計算兩姐弟 <b>{{ sel_year }} 年度的「對家負責達成月數」與累積金額</b>——年底或過年時，看這個數字就能一次轉作年度回饋獎勵金給他們驚喜！（歷史總累計：NT$ {{ "{:,}".format(secret_total) }}）
     </div>
     <div class="sub-grid">
       <div class="mini-box">
-        <div class="mini-label">👩 迎昕秘密存摺累積</div>
-        <div class="mini-val gold-txt">NT$ {{ "{:,}".format(secret_yx) }}</div>
+        <div class="mini-label">👩 迎昕 {{ sel_year }} 年責任達成</div>
+        <div class="mini-val gold-txt">NT$ {{ "{:,}".format(year_yx) }}</div>
+        <div class="muted" style="font-size:11px;margin-top:3px;color:#fde68a;">🔥 已達成 {{ yx_months }} / 12 個月</div>
       </div>
       <div class="mini-box">
-        <div class="mini-label">🧑 力宇秘密存摺累積</div>
-        <div class="mini-val pos">NT$ {{ "{:,}".format(secret_ly) }}</div>
+        <div class="mini-label">🧑 力宇 {{ sel_year }} 年責任達成</div>
+        <div class="mini-val pos">NT$ {{ "{:,}".format(year_ly) }}</div>
+        <div class="muted" style="font-size:11px;margin-top:3px;color:#6ee7b7;">🔥 已達成 {{ ly_months }} / 12 個月</div>
       </div>
     </div>
   </div>

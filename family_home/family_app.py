@@ -1795,8 +1795,24 @@ def page_mom_secret():
         abort(403)
     cfg = load_config()
     checkins = list(reversed(load_checkins(include_secret=True)))
-    secret_yx = sum(c["secret_amt"] for c in checkins if c["member"] == "迎昕")
-    secret_ly = sum(c["secret_amt"] for c in checkins if c["member"] == "力宇")
+    cur_yr = tw_now().strftime("%Y")
+    years_set = {cur_yr}
+    for c in checkins:
+        if len(c.get("month", "")) >= 4 and c["month"][:4].isdigit():
+            years_set.add(c["month"][:4])
+    years = sorted(years_set, reverse=True)
+    sel_year = request.args.get("year", cur_yr).strip()
+    if sel_year not in years_set:
+        sel_year = cur_yr
+
+    yr_confirmed = [c for c in checkins if c["status"] == "已確認" and c.get("month", "").startswith(sel_year)]
+    year_yx = sum(c["secret_amt"] for c in yr_confirmed if c["member"] == "迎昕")
+    year_ly = sum(c["secret_amt"] for c in yr_confirmed if c["member"] == "力宇")
+    yx_months = len({c["month"] for c in yr_confirmed if c["member"] == "迎昕" and c["public_amt"] > 0})
+    ly_months = len({c["month"] for c in yr_confirmed if c["member"] == "力宇" and c["public_amt"] > 0})
+
+    secret_yx = sum(c["secret_amt"] for c in checkins if c["member"] == "迎昕" and c["status"] == "已確認")
+    secret_ly = sum(c["secret_amt"] for c in checkins if c["member"] == "力宇" and c["status"] == "已確認")
     holdings = load_holdings()
     pending_learning = [r for r in load_learning() if r["status"] == "待審核"]
     return render_template_string(
@@ -1805,6 +1821,13 @@ def page_mom_secret():
         cfg=cfg,
         admin_key=ADMIN_KEY,
         checkins=checkins,
+        sel_year=sel_year,
+        years=years,
+        year_yx=year_yx,
+        year_ly=year_ly,
+        year_total=year_yx + year_ly,
+        yx_months=yx_months,
+        ly_months=ly_months,
         secret_yx=secret_yx,
         secret_ly=secret_ly,
         secret_total=secret_yx + secret_ly,
