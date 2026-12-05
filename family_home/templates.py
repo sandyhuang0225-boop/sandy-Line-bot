@@ -1119,7 +1119,7 @@ CHARTER_HTML = """<!DOCTYPE html>
   <div class="card">
     <div class="sec-title">🧹 六、家的照顧，是每個人的責任</div>
     <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
-      這個家不只是媽媽一個人的。<b>家務的整理與維持整潔，是我們每個人都要一起承擔的責任。</b><br>
+      這個家是我們三個人的。<b>家務的整理與維持整潔，是我們每個人都要一起承擔的責任。</b><br>
       誰負責做什麼、每個人照顧哪些區域，會由全家人一起討論後，再寫進這份公約。
       <div style="margin-top:10px;background:rgba(15,23,42,0.6);border:1px dashed rgba(251,191,36,0.55);border-radius:12px;padding:10px 12px;">
         <div style="font-weight:800;color:#fde68a;margin-bottom:4px;">📋 家務分工表（待家庭會議討論後填入）</div>
