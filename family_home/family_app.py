@@ -688,12 +688,10 @@ def summarize_holdings(holdings, profits=None, base_principal=0):
     est_annual_div = sum(h.get("est_annual_div", 0) for h in holdings)
     est_yield_pct = round((est_annual_div / stock_cost) * 100, 2) if stock_cost > 0 else 0.0
     total_gain = unrealized_gain + realized_profit + total_div
-    if base_principal and base_principal > 0:
-        net_principal = int(base_principal)
-    else:
-        net_principal = total_cost - realized_profit - total_div
-        if net_principal <= 0:
-            net_principal = total_cost
+    # 嚴格遵守帳戶資金守恆公式：媽媽實際投入本金 + 含息累積總獲利 == 目前帳上總資產
+    net_principal = total_cost - realized_profit - total_div
+    if net_principal <= 0:
+        net_principal = base_principal if base_principal > 0 else total_cost
     roi_pct = round((total_gain / net_principal) * 100, 1) if net_principal > 0 else 0.0
     return {
         "stock_value": stock_val,
