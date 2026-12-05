@@ -1986,14 +1986,13 @@ def api_mom_update_holding():
     row = parse_int(d.get("row", 0), 0)
     shares = parse_num(d.get("shares", 0), 0)
     cost = parse_int(d.get("cost", 0), 0)
-    div = parse_int(d.get("div", 0), 0)
     if row < 2:
         return jsonify({"ok": False, "error": "列號錯誤"}), 400
     ws = get_ws("小宇宙_子女金庫與持股")
     if not ws:
         return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
     ws.update(values=[[shares, cost]], range_name=f"E{row}:F{row}", value_input_option="USER_ENTERED")
-    ws.update(values=[[div, f"媽媽已於 {tw_today()} 更新實際數值"]], range_name=f"I{row}:J{row}", value_input_option="USER_ENTERED")
+    ws.update(values=[[f"媽媽已於 {tw_today()} 更新實際數值"]], range_name=f"J{row}", value_input_option="USER_ENTERED")
     return jsonify({"ok": True})
 
 

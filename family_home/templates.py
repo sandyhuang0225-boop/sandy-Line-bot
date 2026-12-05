@@ -1395,104 +1395,55 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 1. 待確認的轉帳與家用打卡 -->
-  <div class="card">
-    <div class="sec-title">✅ 孩子轉帳對帳管理（一鍵入庫＋帶入開支＋密存愛心存摺）</div>
-    {% if checkins %}
-      {% for c in checkins %}
-      <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <b>{{ c.month }}｜{{ c.member }}</b>（轉帳合計 <span class="gold-txt">${{ "{:,}".format(c.total_amt) }}</span>）
-            <div class="muted">🟦 第一桶存金：${{ "{:,}".format(c.save_amt) }} ｜ 🟧 公開家用：${{ "{:,}".format(c.public_amt) }}</div>
-            <div class="muted">狀態：{{ c.status }}｜秘密回存：${{ "{:,}".format(c.secret_amt) }}{% if c.public_note %}｜{{ c.public_note }}{% endif %}</div>
-          </div>
-          {% if c.status == '已確認' %}
-            <span class="badge badge-mint">已確認</span>
-          {% elif c.status == '未收足退回' %}
-            <span class="badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">已退回重填</span>
-          {% else %}
-            <span class="badge badge-rose">待媽媽確認</span>
-          {% endif %}
-        </div>
-        {% if c.status not in ('已確認', '未收足退回') %}
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          {% if c.public_amt > 0 %}
-          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.total_amt) }}（入庫＋入秘密存摺）</button>
-          {% else %}
-          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.save_amt) }}（存金入帳金庫）</button>
-          {% endif %}
-          <button class="btn btn-ghost btn-sm" style="color:#fda4af;border-color:rgba(251,113,133,0.4);" onclick="confirmCheckin('{{ c.id }}','reject')">❌ 尚未收足退回</button>
-        </div>
+  <!-- 待媽媽確認的轉帳通知（僅在有待辦時自動浮現提醒；歷次紀錄收合不佔空間） -->
+  {% set pend_cks = checkins | rejectattr('status', 'in', ['已確認', '未收足退回']) | list if checkins else [] %}
+  {% if pend_cks %}
+  <div class="card" style="border-color:rgba(251,113,133,0.55);">
+    <div class="sec-title" style="color:#fda4af;">🔔 待媽媽對帳確認（共 {{ pend_cks|length }} 筆）</div>
+    {% for c in pend_cks %}
+    <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+      <div>
+        <b>{{ c.month }}｜{{ c.member }}</b>（應收合計 <span class="gold-txt">${{ "{:,}".format(c.total_amt) }}</span>）
+        <div class="muted">🟦 第一桶存金：${{ "{:,}".format(c.save_amt) }} ｜ 🟧 公開家用：${{ "{:,}".format(c.public_amt) }}{% if c.public_note %}｜{{ c.public_note }}{% endif %}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        {% if c.public_amt > 0 %}
+        <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.total_amt) }}（入庫＋入秘密存摺）</button>
+        {% else %}
+        <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.save_amt) }}（存金入帳金庫）</button>
         {% endif %}
+        <button class="btn btn-ghost btn-sm" style="color:#fda4af;border-color:rgba(251,113,133,0.4);" onclick="confirmCheckin('{{ c.id }}','reject')">❌ 尚未收足退回</button>
       </div>
-      {% endfor %}
-    {% else %}
-      <div class="muted">目前還沒有孩子回報轉帳紀錄。當力宇或迎昕在「先存後花計算器」按下「我已轉帳」時，LINE 與這裡都會同步出現！</div>
-    {% endif %}
-
-    <div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);">
-      <div style="font-size:13px;font-weight:700;color:#fecdd3;margin-bottom:6px;">➕ 媽媽手動補記一筆家用＋秘密回存</div>
-      <div class="sub-grid" style="margin-top:0;">
-        <select id="scMember">
-          <option value="力宇">🧑 力宇（$6,000）</option>
-          <option value="迎昕">👩 迎昕（$10,000）</option>
-        </select>
-        <input type="number" id="scAmt" value="6000" placeholder="金額">
-      </div>
-      <input type="text" id="scNote" placeholder="私密備註（例：已幫他轉買0050、存在媽媽秘密專戶）" style="margin-top:8px;">
-      <button class="btn btn-rose" style="margin-top:8px;" onclick="addManualSecret()">🎁 記帳：公開記家用＋隱藏入秘密存摺</button>
-    </div>
-  </div>
-
-  <!-- 2. 一鍵更新 0050 持股與交割戶現金 -->
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-      <div class="sec-title" style="margin:0;">📦 一鍵更新迎昕／力宇實際股數與現金</div>
-      <button class="btn btn-mint btn-sm" onclick="momSyncPrices(this)">🔄 同步台股／上櫃最新現價</button>
-    </div>
-    <div class="muted" style="margin-bottom:10px;">查完券商 App 後直接填在這裡按儲存，或點右上方「同步最新現價」自動將上市＋上櫃（如 00679B）最新股價寫回 Google 試算表！</div>
-    {% for h in holdings %}
-    <div style="background:rgba(15,23,42,0.55);border-radius:12px;padding:10px;margin-bottom:10px;border:1px solid rgba(255,255,255,0.08);">
-      <div style="font-weight:800;font-size:13.5px;color:#fde68a;margin-bottom:6px;">
-        {{ h.member }}・{{ h.category }}（{{ h.ticker }} {{ h.name }}）
-      </div>
-      <div class="sub-grid-3" style="margin-top:0;">
-        <div>
-          <div class="mini-label">{% if h.ticker=='CASH' %}現金金額{% else %}實際股數{% endif %}</div>
-          <input type="number" id="sh_{{ h.row }}" value="{{ h.shares }}" style="padding:7px 8px;font-size:14px;">
-        </div>
-        <div>
-          <div class="mini-label">投入總本金</div>
-          <input type="number" id="co_{{ h.row }}" value="{{ h.cost }}" style="padding:7px 8px;font-size:14px;">
-        </div>
-        <div>
-          <div class="mini-label">累積股息</div>
-          <input type="number" id="dv_{{ h.row }}" value="{{ h.div }}" style="padding:7px 8px;font-size:14px;">
-        </div>
-      </div>
-      <button class="btn btn-sm" style="margin-top:8px;width:100%;" onclick="saveHolding({{ h.row }}, '{{ h.member }} {{ h.category }}')">💾 更新這筆持股／現金</button>
     </div>
     {% endfor %}
   </div>
+  {% endif %}
 
-  <!-- 3. 力宇 18,000 起跑定期定額進度控制 -->
+  <!-- 第二格：力宇 18,000 起跑定期定額進度控制 -->
   <div class="card">
     <div class="sec-title">🚀 力宇 86.8 萬起跑定期定額（每月 $18,000）</div>
-    <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <div>
         <div style="font-weight:800;font-size:16px;">目前已完成：<span id="dcaDoneTxt" class="gold-txt">{{ cfg.dca_done }}</span> / {{ cfg.dca_total }} 期</div>
-        <div class="muted">累積撥款 NT$ {{ "{:,}".format(cfg.dca_done * cfg.dca_monthly) }}</div>
+        <div class="muted">累積撥款 NT$ {{ "{:,}".format(cfg.dca_done * cfg.dca_monthly) }}（目標 $868,000）</div>
       </div>
-      <button class="btn btn-mint btn-sm" onclick="bumpDca(1)">➕ 本月已撥款 (+1期)</button>
+      <div style="display:flex;gap:6px;">
+        {% if cfg.dca_done > 0 %}
+        <button class="btn btn-ghost btn-sm" onclick="bumpDca(-1)">↩️ -1期</button>
+        {% endif %}
+        <button class="btn btn-mint btn-sm" onclick="bumpDca(1)">➕ 本月已撥款 (+1期)</button>
+      </div>
     </div>
   </div>
 
-  <!-- 3b. 孩子券商截圖 Gemini 視覺 AI 批次匯入 -->
+  <!-- 第三格：孩子券商截圖 Gemini 視覺 AI 批次匯入 -->
   <div class="card" style="border-color:rgba(167,139,250,0.45);background:linear-gradient(135deg,rgba(124,58,237,0.16),rgba(30,41,59,0.94));">
-    <div class="sec-title" style="color:#ddd6fe;">📸 孩子券商截圖 Gemini 視覺 AI 批次匯入</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+      <div class="sec-title" style="color:#ddd6fe;margin:0;">📸 孩子券商截圖 Gemini AI 批次匯入</div>
+      <button class="btn btn-ghost btn-sm" style="font-size:11.5px;padding:5px 10px;" onclick="momSyncPrices(this)">🔄 同步現價與配息</button>
+    </div>
     <div class="muted" style="margin-bottom:10px;">
-      選好孩子後可一次勾選多張券商「庫存損益」、「已實現損益」或「股利／配息查詢」截圖，AI 逐張辨識、自動去重，核對完 1 次寫入！
+      選好孩子後可一次勾選多張券商「庫存損益」、「已實現損益」或「股利查詢」截圖，AI 自動辨識去重、1 次寫入！（股價與公開除息平時皆會自動更新）
     </div>
     <label class="fld-label">選擇孩子帳戶</label>
     <select id="mvMember"><option value="迎昕">👩 迎昕的證券帳戶</option><option value="力宇">🧑 力宇的證券帳戶</option></select>
@@ -1507,49 +1458,7 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 3c. 手動補記孩子賣股已實現獲利 / ETF 配息 -->
-  <div class="card">
-    <div class="sec-title">🏆 手動補記「賣股已實現」或「ETF 配息」</div>
-    <div class="sub-grid">
-      <div>
-        <label class="fld-label">成員</label>
-        <select id="cpMember"><option value="迎昕">👩 迎昕</option><option value="力宇">🧑 力宇</option></select>
-      </div>
-      <div>
-        <label class="fld-label">類型</label>
-        <select id="cpType"><option value="賣股已實現">💰 賣股已實現</option><option value="ETF配息">🎁 ETF配息</option></select>
-      </div>
-    </div>
-    <div class="sub-grid">
-      <div>
-        <label class="fld-label">日期</label>
-        <input type="text" id="cpDate" placeholder="2026-10-15">
-      </div>
-      <div>
-        <label class="fld-label">標的名稱（或代號）</label>
-        <input type="text" id="cpName" placeholder="例如：0050 元大台灣50">
-      </div>
-    </div>
-    <div class="sub-grid-3">
-      <div>
-        <label class="fld-label">股數</label>
-        <input type="number" id="cpShares" placeholder="1000">
-      </div>
-      <div>
-        <label class="fld-label">原本金(選填)</label>
-        <input type="number" id="cpCost" placeholder="100000">
-      </div>
-      <div>
-        <label class="fld-label">獲利/配息金額</label>
-        <input type="number" id="cpAmt" placeholder="25000">
-      </div>
-    </div>
-    <label class="fld-label">備註</label>
-    <input type="text" id="cpNote" placeholder="例如：10月獲利了結 / 7月ETF配息">
-    <button class="btn" style="margin-top:10px;" onclick="addChildProfit()">✨ 新增至孩子金庫戰績表</button>
-  </div>
-
-  <!-- 4. 待審核學習獎勵 -->
+  <!-- 第四格：待審核學習獎勵 -->
   <div class="card">
     <div class="sec-title">🏆 學習獎勵申請審核</div>
     {% if pending_learning %}
@@ -1566,6 +1475,56 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
       <div class="muted">目前沒有待審核的學習獎勵申請。</div>
     {% endif %}
   </div>
+
+  <!-- 歷次轉帳對帳紀錄（收合備查） -->
+  {% if checkins %}
+  <details class="card" style="cursor:pointer;">
+    <summary style="font-weight:800;font-size:14px;color:#cbd5e1;outline:none;">📜 查看歷次轉帳對帳紀錄（共 {{ checkins|length }} 筆）</summary>
+    <div style="margin-top:10px;">
+      {% for c in checkins %}
+      <div class="row-item">
+        <div>
+          <b>{{ c.month }}｜{{ c.member }}</b>（合計 ${{ "{:,}".format(c.total_amt) }}）
+          <div class="muted">存金 ${{ "{:,}".format(c.save_amt) }} ＋ 家用 ${{ "{:,}".format(c.public_amt) }}｜秘密回存 ${{ "{:,}".format(c.secret_amt) }}</div>
+        </div>
+        {% if c.status == '已確認' %}
+          <span class="badge badge-mint">已確認</span>
+        {% elif c.status == '未收足退回' %}
+          <span class="badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">已退回</span>
+        {% else %}
+          <span class="badge badge-rose">待確認</span>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+
+  <!-- 最底部低頻備用區：手動調整持股與現金（預設收合，不佔主畫面） -->
+  <details class="card" style="cursor:pointer;">
+    <summary style="font-weight:800;font-size:14px;color:#94a3b8;outline:none;">🔧 進階備用：手動微調持股／交割戶現金（少用・點此展開）</summary>
+    <div style="margin-top:12px;">
+      <div class="muted" style="margin-bottom:10px;">平時直接用上方「AI 截圖匯入」即可；僅在單獨轉入現金或需手動微調數字時使用（股息已由系統公開除息日曆全自動計算，無需手填）：</div>
+      {% for h in holdings %}
+      <div style="background:rgba(15,23,42,0.55);border-radius:12px;padding:10px;margin-bottom:10px;border:1px solid rgba(255,255,255,0.08);">
+        <div style="font-weight:800;font-size:13.5px;color:#fde68a;margin-bottom:6px;">
+          {{ h.member }}・{{ h.category }}（{{ h.ticker }} {{ h.name }}）
+        </div>
+        <div class="sub-grid" style="margin-top:0;">
+          <div>
+            <div class="mini-label">{% if h.ticker=='CASH' %}現金餘額{% else %}實際股數{% endif %}</div>
+            <input type="number" id="sh_{{ h.row }}" value="{{ h.shares }}" style="padding:7px 8px;font-size:14px;">
+          </div>
+          <div>
+            <div class="mini-label">投入總本金</div>
+            <input type="number" id="co_{{ h.row }}" value="{{ h.cost }}" style="padding:7px 8px;font-size:14px;">
+          </div>
+        </div>
+        <button class="btn btn-sm" style="margin-top:8px;width:100%;" onclick="saveHolding({{ h.row }}, '{{ h.member }} {{ h.category }}')">💾 更新這筆持股／現金</button>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
 </div>
 
 <div id="toast" class="toast"></div>
@@ -1585,26 +1544,12 @@ async function confirmCheckin(id, mode) {
   if (d.ok) { toast('✅ 已確認並同步更新！'); setTimeout(() => location.reload(), 900); }
   else alert(d.error || '更新失敗');
 }
-async function addManualSecret() {
-  const member = document.getElementById('scMember').value;
-  const amount = parseInt(document.getElementById('scAmt').value, 10) || 0;
-  const note = document.getElementById('scNote').value.trim() || '媽媽秘密幫你回存';
-  if (amount <= 0) { alert('請輸入金額'); return; }
-  const res = await fetch('/family/api/mom_add_secret?key=' + ADMIN_KEY, {
-    method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({member, amount, note})
-  });
-  const d = await res.json();
-  if (d.ok) { toast('🎁 已寫入公開帳本＋媽媽秘密存摺！'); setTimeout(() => location.reload(), 900); }
-  else alert(d.error || '失敗');
-}
 async function saveHolding(row, label) {
   const shares = parseFloat(document.getElementById('sh_' + row).value) || 0;
   const cost = parseInt(document.getElementById('co_' + row).value, 10) || 0;
-  const div = parseInt(document.getElementById('dv_' + row).value, 10) || 0;
   const res = await fetch('/family/api/mom_update_holding?key=' + ADMIN_KEY, {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({row, shares, cost, div})
+    body: JSON.stringify({row, shares, cost})
   });
   const d = await res.json();
   if (d.ok) { toast('✅ 已更新 ' + label); }
@@ -1627,7 +1572,7 @@ async function momSyncPrices(btn) {
     if (d.ok) { toast('✅ 已同步 ' + (d.updated_count || 0) + ' 檔最新現價寫回試算表！'); setTimeout(() => location.reload(), 900); }
     else alert(d.error || '同步失敗');
   } catch (e) { alert('同步異常'); }
-  btn.disabled = false; btn.textContent = '🔄 同步台股／上櫃最新現價';
+  btn.disabled = false; btn.textContent = '🔄 同步現價與配息';
 }
 let _mvMode = 'realized', _mvBroker = 'AI截圖', _mvItems = [], _mvMember = '迎昕';
 async function parseChildVision() {
