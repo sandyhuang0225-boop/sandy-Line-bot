@@ -166,10 +166,10 @@ def _commit_child_holdings(member, items):
             next_row += 1
             cat = "紅包ETF持股" if (it.get("asset_type") == "ETF" or code.startswith("00")) else "紅包股票持股"
             updates.append({
-                "range": f"A{r}:J{r}",
+                "range": f"A{r}:K{r}",
                 "values": [[
                     member, cat, std_ticker, name, shares, total_cost,
-                    price_cell, f"=ROUND(E{r}*G{r},0)", 0, f"媽媽於 {tw_today()} 以AI截圖新增"
+                    price_cell, f"=ROUND(E{r}*G{r},0)", 0, f"媽媽於 {tw_today()} 以AI截圖新增", tw_today()
                 ]]
             })
             added += 1
@@ -288,8 +288,19 @@ _LAST_SHEET_SYNC_TS = 0.0
 _SYNC_LOCK = threading.Lock()
 
 
+def _run_full_stock_and_div_sync():
+    ws_h = get_ws("小宇宙_子女金庫與持股")
+    ws_p = get_ws("小宇宙_子女已實現與配息紀錄")
+    p_res = stock_vision.sync_child_holdings_live_prices(ws_h)
+    d_res = stock_vision.auto_accrue_child_dividends(ws_h, ws_p)
+    if isinstance(p_res, dict) and isinstance(d_res, dict):
+        p_res["auto_div_added"] = d_res.get("added_count", 0)
+        p_res["auto_div_total"] = d_res.get("added_total", 0)
+    return p_res
+
+
 def _maybe_auto_sync_sheet_prices(force=False):
-    """背景或手動同步《小宇宙_子女金庫與持股》上市＋上櫃即時現價回試算表"""
+    """背景或手動同步《小宇宙_子女金庫與持股》即時現價＋公開除息日曆自動入帳"""
     global _LAST_SHEET_SYNC_TS
     now = time.time()
     if not force and (now - _LAST_SHEET_SYNC_TS) < 900:
@@ -299,13 +310,13 @@ def _maybe_auto_sync_sheet_prices(force=False):
             return None
         _LAST_SHEET_SYNC_TS = time.time()
     if force:
-        return stock_vision.sync_child_holdings_live_prices(get_ws("小宇宙_子女金庫與持股"))
+        return _run_full_stock_and_div_sync()
 
     def _bg():
         try:
-            stock_vision.sync_child_holdings_live_prices(get_ws("小宇宙_子女金庫與持股"))
+            _run_full_stock_and_div_sync()
         except Exception as e:
-            logger.warning(f"[Family] Auto price sync error: {e}")
+            logger.warning(f"[Family] Auto price & div sync error: {e}")
 
     threading.Thread(target=_bg, daemon=True).start()
     return None
@@ -429,6 +440,8 @@ def load_config():
     cfg = {
         "brand": "迎力(盈利)小宇宙",
         "red_envelope": 350000,
+        "yingxin_principal": 295439,
+        "liyu_principal": 320046,
         "edu_quota": 868000,
         "dca_monthly": 18000,
         "dca_total": 48,
@@ -451,6 +464,8 @@ def load_config():
     mapping = {
         "品牌名稱": ("brand", str),
         "每人紅包起跑本金": ("red_envelope", parse_int),
+        "迎昕目前實放本金": ("yingxin_principal", parse_int),
+        "力宇目前實放本金": ("liyu_principal", parse_int),
         "每人成年起跑額度": ("edu_quota", parse_int),
         "力宇起跑定期定額月金額": ("dca_monthly", parse_int),
         "力宇起跑總期數": ("dca_total", parse_int),
@@ -477,6 +492,12 @@ def load_config():
     except Exception as e:
         logger.error(f"[Family] load_config error: {e}")
     return cfg
+
+
+def get_member_principal(cfg, member):
+    if member == "迎昕":
+        return parse_int(cfg.get("yingxin_principal", 295439), 295439)
+    return parse_int(cfg.get("liyu_principal", 320046), 320046) + parse_int(cfg.get("dca_done", 0), 0) * parse_int(cfg.get("dca_monthly", 18000), 18000)
 
 
 def load_bindings():
@@ -576,6 +597,7 @@ def load_holdings(member_filter=None):
                 "div_freq": div_freq,
                 "est_annual_div": est_annual_div,
                 "note": r[9].strip(),
+                "start_date": r[10].strip() if len(r) > 10 else "",
             })
     except Exception as e:
         logger.error(f"[Family] load_holdings error: {e}")
@@ -629,6 +651,14 @@ def load_child_profits(member_filter=None):
             logger.error(f"[Family] load_child_profits error: {e}")
     realized_list.sort(key=lambda x: x["date"], reverse=True)
     dividend_list.sort(key=lambda x: x["date"], reverse=True)
+    div_grouped = {}
+    for dv in dividend_list:
+        k = stock_vision.normalize_code(dv["code"]) or dv["name"]
+        if k not in div_grouped:
+            div_grouped[k] = {"code": stock_vision.normalize_code(dv["code"]), "name": dv["name"], "count": 0, "total": 0}
+        div_grouped[k]["count"] += 1
+        div_grouped[k]["total"] += dv["amount"]
+    div_by_stock = sorted(div_grouped.values(), key=lambda x: x["total"], reverse=True)
     realized_roi_pct = round((realized_profit / realized_cost) * 100, 1) if realized_cost > 0 else 0.0
     return {
         "realized_profit": realized_profit,
@@ -637,10 +667,11 @@ def load_child_profits(member_filter=None):
         "etf_dividend": etf_dividend,
         "realized_list": realized_list,
         "dividend_list": dividend_list,
+        "div_by_stock": div_by_stock,
     }
 
 
-def summarize_holdings(holdings, profits=None):
+def summarize_holdings(holdings, profits=None, base_principal=0):
     profits = profits or {}
     stock_val = sum(h["value"] for h in holdings if h["ticker"] != "CASH")
     cash_val = sum(h["value"] for h in holdings if h["ticker"] == "CASH")
@@ -657,10 +688,12 @@ def summarize_holdings(holdings, profits=None):
     est_annual_div = sum(h.get("est_annual_div", 0) for h in holdings)
     est_yield_pct = round((est_annual_div / stock_cost) * 100, 2) if stock_cost > 0 else 0.0
     total_gain = unrealized_gain + realized_profit + total_div
-    # 真實原始投入本金 = 目前持股總成本 + 交割戶現金 - 再投入之已實現獲利 - 已入帳之現金股利
-    net_principal = total_cost - realized_profit - total_div
-    if net_principal <= 0:
-        net_principal = total_cost
+    if base_principal and base_principal > 0:
+        net_principal = int(base_principal)
+    else:
+        net_principal = total_cost - realized_profit - total_div
+        if net_principal <= 0:
+            net_principal = total_cost
     roi_pct = round((total_gain / net_principal) * 100, 1) if net_principal > 0 else 0.0
     return {
         "stock_value": stock_val,
@@ -885,8 +918,8 @@ def build_welcome_binding_card():
 def build_vault_card(role):
     cfg = load_config()
     if role == "Sandy":
-        h_yx = summarize_holdings(load_holdings("迎昕"), load_child_profits("迎昕"))
-        h_ly = summarize_holdings(load_holdings("力宇"), load_child_profits("力宇"))
+        h_yx = summarize_holdings(load_holdings("迎昕"), load_child_profits("迎昕"), get_member_principal(cfg, "迎昕"))
+        h_ly = summarize_holdings(load_holdings("力宇"), load_child_profits("力宇"), get_member_principal(cfg, "力宇"))
         return make_card(
             "迎力(盈利)小宇宙｜兩姐弟金庫總覽",
             "💰 媽媽總覽：兩姐弟即時金庫",
@@ -907,7 +940,7 @@ def build_vault_card(role):
             ]
         )
     target = role if role in ("迎昕", "力宇") else "迎昕"
-    s = summarize_holdings(load_holdings(target), load_child_profits(target))
+    s = summarize_holdings(load_holdings(target), load_child_profits(target), get_member_principal(cfg, target))
     extra_row = (
         ("🎓 成年起跑支持", "大學4年全額支持中", "#0284C7")
         if target == "迎昕"
@@ -1510,7 +1543,7 @@ def page_vault():
         member = "迎昕"
     holdings = load_holdings(member)
     profits = load_child_profits(member)
-    summary = summarize_holdings(holdings, profits)
+    summary = summarize_holdings(holdings, profits, get_member_principal(cfg, member))
     return render_template_string(
         VAULT_HTML,
         brand=cfg["brand"],

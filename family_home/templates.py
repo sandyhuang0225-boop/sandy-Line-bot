@@ -176,7 +176,7 @@ VAULT_HTML = """<!DOCTYPE html>
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
       <span class="muted" style="color:#fde68a;font-weight:700;">{{ member }}・證券投資總資產（即時股價）</span>
       <div style="display:flex;gap:6px;align-items:center;">
-        <button id="syncBtn" onclick="syncLivePrices()" style="background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">🔄 同步現價</button>
+        <button id="syncBtn" onclick="syncLivePrices()" style="background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;cursor:pointer;">🔄 同步現價與配息</button>
         <span class="badge badge-purple">🔒 媽媽代管守護中</span>
       </div>
     </div>
@@ -186,9 +186,9 @@ VAULT_HTML = """<!DOCTYPE html>
     </div>
     <div class="sub-grid">
       <div class="mini-box">
-        <div class="mini-label">原始投入本金（扣除獲利再投入）</div>
+        <div class="mini-label">媽媽實放投入本金</div>
         <div class="mini-val">NT$ {{ "{:,}".format(summary.net_principal) }}</div>
-        <div class="muted" style="font-size:10.5px;margin-top:2px;">帳面總成本 ${{ "{:,}".format(summary.total_cost) }}</div>
+        <div class="muted" style="font-size:10.5px;margin-top:2px;">現股＋現金成本 ${{ "{:,}".format(summary.total_cost) }}</div>
       </div>
       <div class="mini-box">
         <div class="mini-label">🏆 含息累積總獲利（真實報酬率）</div>
@@ -292,13 +292,22 @@ VAULT_HTML = """<!DOCTYPE html>
 
   <!-- 🎁 ETF 配息入帳紀錄 -->
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <div class="sec-title" style="margin:0;">🎁 ETF 配息入帳紀錄（複利現金流）</div>
-      <span class="badge">累計 +${{ "{:,}".format(summary.total_div) }}</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+      <div class="sec-title" style="margin:0;">🎁 ETF 配息入帳紀錄（除息自動入帳）</div>
+      <span class="badge">累計實領 +${{ "{:,}".format(summary.total_div) }}</span>
     </div>
+    {% if profits and profits.div_by_stock %}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+      {% for ds in profits.div_by_stock %}
+      <span style="background:rgba(15,23,42,0.7);border:1px solid rgba(251,191,36,0.3);border-radius:999px;padding:4px 10px;font-size:11.5px;color:#fde68a;font-weight:700;">
+        {{ ds.name }}（{{ ds.count }}次）+${{ "{:,}".format(ds.total) }}
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% if profits and profits.dividend_list %}
       {% for dv in profits.dividend_list %}
-      <div class="row-item">
+      <div class="row-item {% if loop.index > 6 %}div-extra{% endif %}" {% if loop.index > 6 %}style="display:none;"{% endif %}>
         <div>
           <div style="font-weight:800;font-size:14px;">{{ dv.name }} <span class="muted" style="font-size:11px;">{{ dv.code }}</span></div>
           <div class="muted">{{ dv.date }}{% if dv.shares > 0 %}｜{{ "{:,}".format(dv.shares) }} 股{% endif %}{% if dv.note %}｜{{ dv.note }}{% endif %}</div>
@@ -308,8 +317,13 @@ VAULT_HTML = """<!DOCTYPE html>
         </div>
       </div>
       {% endfor %}
+      {% if profits.dividend_list|length > 6 %}
+      <button id="toggleDivBtn" class="btn btn-ghost btn-sm" style="width:100%;margin-top:10px;" onclick="toggleAllDivs()">
+        🔽 展開查看全部 {{ profits.dividend_list|length }} 筆歷史除息明細
+      </button>
+      {% endif %}
     {% else %}
-      <div class="muted">每次 ETF 配息入帳都會記錄在這裡，累積成源源不絕的被動現金流 🌱</div>
+      <div class="muted">系統已開啟公開除息日曆自動派息引擎，每次除息皆會自動入帳並計入真實報酬率 🌱</div>
     {% endif %}
   </div>
 
@@ -404,8 +418,15 @@ async function syncLivePrices() {
     if (d.ok) location.reload();
     else { alert(d.error || '同步失敗'); if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價'; } }
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價'; }
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 同步現價與配息'; }
   }
+}
+let _divExpanded = false;
+function toggleAllDivs() {
+  _divExpanded = !_divExpanded;
+  document.querySelectorAll('.div-extra').forEach(el => { el.style.display = _divExpanded ? 'flex' : 'none'; });
+  const b = document.getElementById('toggleDivBtn');
+  if (b) b.textContent = _divExpanded ? '🔼 收合歷史配息明細' : '🔽 展開查看全部 {{ profits.dividend_list|length if profits else 0 }} 筆歷史除息明細';
 }
 const BASE_VAL = {{ summary.total_value }};
 const EXTRA_DCA = {% if member == '力宇' %}{{ cfg.dca_monthly }}{% else %}0{% endif %};

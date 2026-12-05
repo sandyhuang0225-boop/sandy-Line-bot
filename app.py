@@ -4680,12 +4680,15 @@ def _fetch_yahoo_live_price(yahoo_sym):
     return round(float(p), 2) if p is not None else None
 
 def sync_sandy_stock_prices_to_sheet():
-    """抓取 Sandy 宅安心《台股持股與股息》與《小宇宙_子女金庫與持股》所有上市＋上櫃股票/ETF 即時股價並寫回試算表"""
+    """抓取 Sandy 宅安心《台股持股與股息》與《小宇宙_子女金庫與持股》所有上市＋上櫃股票/ETF 即時股價與公開除息並寫回試算表"""
     ws_child = get_worksheet("小宇宙_子女金庫與持股")
+    ws_cprof = get_worksheet("小宇宙_子女已實現與配息紀錄")
     child_sync = None
     if ws_child:
         try:
             child_sync = stock_vision.sync_child_holdings_live_prices(ws_child)
+            if ws_cprof:
+                stock_vision.auto_accrue_child_dividends(ws_child, ws_cprof)
         except Exception as ce:
             print(f"[StockSync] Child holdings sync warning: {ce}")
     ws_hold = get_worksheet("台股持股與股息")

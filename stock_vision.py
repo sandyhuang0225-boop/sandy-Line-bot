@@ -879,3 +879,261 @@ def sync_child_holdings_live_prices(ws_child):
     if updates:
         ws_child.batch_update(updates, value_input_option="USER_ENTERED")
     return {"ok": True, "updated_count": len(summary), "items": summary}
+
+
+# ==================== 公開除息日曆・全自動派息引擎（過去回補＋2027起自動入帳）====================
+_DIV_HIST_CACHE = {}
+
+CANONICAL_STOCK_NAMES = {
+    "0050": "元大台灣50",
+    "0052": "富邦科技",
+    "0056": "元大高股息",
+    "00878": "國泰永續高股息",
+    "00919": "群益台灣精選高息",
+    "00929": "復華台灣科技優息",
+    "00679B": "元大美債20年",
+    "00937B": "群益ESG投等債",
+    "00403A": "主動統一升級50",
+    "2330": "台積電",
+}
+
+
+def calc_after_tax_single_div(shares, per_share_div):
+    """計算單次除息稅後實領現金股利（單次給付達 20,000 元扣 2.11% 二代健保補充保費與 10 元匯費）"""
+    if shares <= 0 or per_share_div <= 0:
+        return 0, False
+    gross = shares * per_share_div
+    if gross >= 20000:
+        return max(0, int(round(gross * (1.0 - 0.0211))) - 10), True
+    return int(round(gross)), False
+
+
+def fetch_tw_dividend_history(code="", name="", range_str="5y", ttl_sec=3600):
+    """查詢台股/ETF 公開歷史與最新除息日曆（回傳依日期排序之 [{'date': 'YYYY-MM-DD', 'per_share': float}]）"""
+    clean_c, y_sym, _ = resolve_tw_symbol(code, name)
+    cache_key = f"{y_sym or clean_c or name}:{range_str}"
+    if not cache_key or clean_c == "CASH":
+        return clean_c, []
+
+    now = time.time()
+    cached = _DIV_HIST_CACHE.get(cache_key)
+    if cached and (now - cached.get("ts", 0)) < ttl_sec:
+        return clean_c, cached["events"]
+
+    candidates = []
+    if y_sym:
+        candidates.append(y_sym)
+    elif clean_c:
+        candidates = [f"{clean_c}.TWO", f"{clean_c}.TW"] if clean_c.endswith("B") else [f"{clean_c}.TW", f"{clean_c}.TWO"]
+
+    for cand_y in candidates:
+        try:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{cand_y}?interval=1d&range={range_str}&events=div"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            res = (data.get("chart") or {}).get("result")
+            if not res:
+                continue
+            divs = (res[0].get("events") or {}).get("dividends") or {}
+            ev_map = {}
+            for v in divs.values():
+                amt = float(v.get("amount", 0) or 0)
+                ts = float(v.get("date", 0) or 0)
+                if amt > 0 and ts > 0:
+                    dt_str = datetime.fromtimestamp(ts, TW_TZ).strftime("%Y-%m-%d")
+                    ev_map[dt_str] = round(amt, 6)
+            events = [{"date": k, "per_share": ev_map[k]} for k in sorted(ev_map.keys())]
+            _DIV_HIST_CACHE[cache_key] = {"ts": now, "events": events}
+            return clean_c, events
+        except Exception as e:
+            logger.warning(f"[DivHistory] Failed {cand_y}: {e}")
+
+    return clean_c, []
+
+
+def auto_accrue_child_dividends(ws_hold, ws_profit, cash_credit_after_date="2026-12-06"):
+    """
+    對照公開除息日曆自動派息與回補：
+    1. 現有庫存（《小宇宙_子女金庫與持股》K 欄計息起算日）：凡滿足 start_date < ex_date <= today 且尚未入帳者，自動寫入《小宇宙_子女已實現與配息紀錄》。
+    2. 已賣出持股（《小宇宙_子女已實現與配息紀錄》賣股已實現 K 欄買進起算日）：凡滿足 start_date < ex_date <= sell_date 且尚未入帳者，自動回補寫入。
+    3. 未來新發生之除息（ex_date >= cash_credit_after_date）：同步自動加計至該成員交割戶現金餘額，確保除息日總資產與報酬率零失真。
+    """
+    if not ws_hold or not ws_profit:
+        return {"ok": False, "error": "找不到持股或配息分頁"}
+
+    today_str = tw_today()
+    hold_rows = ws_hold.get_all_values()
+    prof_rows = ws_profit.get_all_values()
+
+    hold_updates = []
+    # 確保 K1 欄位標題存在
+    if hold_rows and (len(hold_rows[0]) < 11 or not hold_rows[0][10].strip()):
+        hold_updates.append({"range": "K1", "values": [["計息起算日"]]})
+
+    prof_header_update = False
+    if prof_rows and (len(prof_rows[0]) < 11 or not prof_rows[0][10].strip()):
+        prof_header_update = True
+
+    # 記錄每位成員的交割戶現金列（供 2027+ 新除息自動入帳現金）
+    cash_rows = {}
+    active_lots = []
+    for idx, r in enumerate(hold_rows[1:], start=2):
+        if len(r) < 5 or not r[0].strip():
+            continue
+        r = r + [""] * (11 - len(r))
+        member = r[0].strip()
+        raw_ticker = r[2].strip()
+        name = r[3].strip()
+        shares = int(round(clean_num(r[4], 0)))
+        if raw_ticker == "CASH" or "現金" in name:
+            cash_rows[member] = {"row": idx, "cash": int(round(clean_num(r[4], 0)))}
+            continue
+        if shares <= 0:
+            continue
+        start_dt = r[10].strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_dt):
+            start_dt = today_str
+            hold_updates.append({"range": f"K{idx}", "values": [[start_dt]]})
+        clean_c, _, _ = resolve_tw_symbol(raw_ticker, name)
+        active_lots.append({
+            "member": member,
+            "code": clean_c,
+            "name": CANONICAL_STOCK_NAMES.get(clean_c, name),
+            "shares": shares,
+            "start_date": start_dt,
+            "end_date": today_str,
+            "source": "庫存持股",
+        })
+
+    # 讀取既有配息防重複集合，並彙整有填「買進起算日(K欄)」之已賣出部位
+    existing_div_sigs = set()
+    sold_grouped = {}
+    next_prof_row = 2
+    for idx, r in enumerate(prof_rows[1:], start=2):
+        r = r + [""] * (11 - len(r))
+        if r[1].strip() or r[4].strip():
+            next_prof_row = idx + 1
+        member = r[1].strip()
+        rec_type = r[2].strip()
+        raw_c = r[3].strip()
+        name = r[4].strip()
+        if not member or (not raw_c and not name):
+            continue
+        clean_c, _, _ = resolve_tw_symbol(raw_c, name)
+        key_sym = clean_c or name
+        if "配息" in rec_type or "股息" in rec_type:
+            existing_div_sigs.add((member, r[0].strip(), key_sym))
+        else:
+            buy_dt = r[10].strip()
+            sell_dt = r[0].strip()
+            shares = int(round(clean_num(r[5], 0)))
+            if shares > 0 and re.match(r"^\d{4}-\d{2}-\d{2}$", buy_dt) and re.match(r"^\d{4}-\d{2}-\d{2}$", sell_dt):
+                g_key = (member, clean_c, buy_dt, sell_dt)
+                if g_key not in sold_grouped:
+                    sold_grouped[g_key] = {
+                        "member": member,
+                        "code": clean_c,
+                        "name": CANONICAL_STOCK_NAMES.get(clean_c, name),
+                        "shares": 0,
+                        "start_date": buy_dt,
+                        "end_date": sell_dt,
+                        "source": "已賣出持股回補",
+                    }
+                sold_grouped[g_key]["shares"] += shares
+
+    # 若同成員、同標的、同除息日同時在「已賣出」與「現有庫存」重疊（極少見），以各自持有區間精準切分不重疊
+    all_lots = list(sold_grouped.values()) + active_lots
+    pending_new_divs = {}
+
+    for lot in all_lots:
+        code = lot["code"]
+        name = lot["name"]
+        if not code and not name:
+            continue
+        clean_c, events = fetch_tw_dividend_history(code, name, range_str="5y", ttl_sec=3600)
+        key_sym = clean_c or name
+        for ev in events:
+            ex_dt = ev["date"]
+            # 台股除息規則：買進日必須早於除息日（start_date < ex_dt），且除息日當日仍持有（ex_dt <= end_date）
+            if not (lot["start_date"] < ex_dt <= lot["end_date"]):
+                continue
+            sig = (lot["member"], ex_dt, key_sym)
+            if sig in existing_div_sigs:
+                continue
+            if sig not in pending_new_divs:
+                pending_new_divs[sig] = {
+                    "date": ex_dt,
+                    "member": lot["member"],
+                    "code": clean_c,
+                    "name": CANONICAL_STOCK_NAMES.get(clean_c, name),
+                    "shares": 0,
+                    "per_share": ev["per_share"],
+                    "sources": set(),
+                }
+            pending_new_divs[sig]["shares"] += lot["shares"]
+            pending_new_divs[sig]["sources"].add(lot["source"])
+
+    new_records = sorted(pending_new_divs.values(), key=lambda x: (x["date"], x["member"], x["code"]))
+    prof_updates = []
+    if prof_header_update:
+        prof_updates.append({"range": "K1", "values": [["買進起算日"]]})
+
+    cash_deltas = {}
+    added_summary = []
+    for offset, rec in enumerate(new_records):
+        r_num = next_prof_row + offset
+        net_amt, nhi_deducted = calc_after_tax_single_div(rec["shares"], rec["per_share"])
+        if net_amt <= 0:
+            continue
+        per_s_str = f"{rec['per_share']:g}"
+        src_tag = "已賣出回補" if "已賣出持股回補" in rec["sources"] and "庫存持股" not in rec["sources"] else "自動派息"
+        tax_tag = "・已扣2.11%補充保費" if nhi_deducted else ""
+        note = f"公開除息{src_tag}（每股 {per_s_str} 元{tax_tag}）"
+        prof_updates.append({
+            "range": f"A{r_num}:K{r_num}",
+            "values": [[
+                rec["date"],
+                rec["member"],
+                "ETF配息",
+                f"'{rec['code']}" if rec["code"] else "",
+                rec["name"],
+                rec["shares"],
+                0,
+                net_amt,
+                "",
+                note,
+                "",
+            ]]
+        })
+        if rec["date"] >= cash_credit_after_date:
+            cash_deltas[rec["member"]] = cash_deltas.get(rec["member"], 0) + net_amt
+        added_summary.append({
+            "date": rec["date"],
+            "member": rec["member"],
+            "name": rec["name"],
+            "shares": rec["shares"],
+            "amount": net_amt,
+        })
+
+    for m_name, delta in cash_deltas.items():
+        if delta > 0 and m_name in cash_rows:
+            c_info = cash_rows[m_name]
+            new_cash = c_info["cash"] + delta
+            r_c = c_info["row"]
+            hold_updates.append({
+                "range": f"E{r_c}:F{r_c}",
+                "values": [[new_cash, new_cash]]
+            })
+
+    if hold_updates:
+        ws_hold.batch_update(hold_updates, value_input_option="USER_ENTERED")
+    if prof_updates:
+        ws_profit.batch_update(prof_updates, value_input_option="USER_ENTERED")
+
+    return {
+        "ok": True,
+        "added_count": len(added_summary),
+        "added_total": sum(x["amount"] for x in added_summary),
+        "items": added_summary,
+    }
