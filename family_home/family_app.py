@@ -557,7 +557,7 @@ def load_holdings(member_filter=None):
 
             unrealized = (val - cost) if ticker != "CASH" else 0
             unrealized_pct = round((unrealized / cost) * 100, 1) if (ticker != "CASH" and cost > 0) else 0.0
-            est_annual_div = int(round(shares * annual_div_per_share)) if (ticker != "CASH" and shares > 0) else 0
+            est_annual_div = stock_vision.calc_after_tax_annual_div(shares, annual_div_per_share, div_freq) if ticker != "CASH" else 0
 
             items.append({
                 "row": idx,

@@ -218,8 +218,8 @@ VAULT_HTML = """<!DOCTYPE html>
       </div>
     </div>
     <div style="margin-top:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.28);border-radius:11px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-      <span style="font-size:12px;color:#bae6fd;font-weight:700;">💤 現有持股預估年領股息（睡後收入）</span>
-      <span style="font-size:13.5px;color:#fde68a;font-weight:900;">約 NT$ {{ "{:,}".format(summary.est_annual_div) }}／年（殖利率 {{ summary.est_yield_pct }}%）</span>
+      <span style="font-size:12px;color:#bae6fd;font-weight:700;">💵 現有持股預估年領股息（稅後收入）</span>
+      <span style="font-size:13.5px;color:#fde68a;font-weight:900;">約 NT$ {{ "{:,}".format(summary.est_annual_div) }}／年（稅後殖利率 {{ summary.est_yield_pct }}%）</span>
     </div>
     <div class="muted" style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);color:#fef3c7;">
       🔓 解鎖條件：{{ cfg.unlock_rule }}
@@ -244,7 +244,7 @@ VAULT_HTML = """<!DOCTYPE html>
           {% endif %}
         </div>
         {% if h.est_annual_div and h.est_annual_div > 0 %}
-        <div class="muted" style="font-size:11px;color:#7dd3fc;">🎁 預估年息：約 ${{ "{:,}".format(h.est_annual_div) }}／年（{{ h.div_freq }}・近1年 ${{ h.annual_div_per_share }}/股）</div>
+        <div class="muted" style="font-size:11px;color:#7dd3fc;">🎁 預估稅後年息：約 ${{ "{:,}".format(h.est_annual_div) }}／年（{{ h.div_freq }}・近1年 ${{ h.annual_div_per_share }}/股）</div>
         {% endif %}
         {% if h.note %}
         <div class="muted" style="font-size:11px;color:#fbbf24;">※ {{ h.note }}</div>

@@ -767,12 +767,26 @@ def _query_yahoo_chart_1y(yahoo_sym):
         freq = "年配"
     else:
         freq = ""
+    # 計算稅後年股息（台股單次配息達 20,000 元扣繳 2.11% 二代健保補充保費與 10 元匯費；未達 20,000 元免扣二代健保）
     return {
         "price": round(float(p), 2),
         "annual_div": annual_div,
         "div_count": cnt,
         "div_freq": freq,
     }
+
+
+def calc_after_tax_annual_div(shares, annual_div_per_share, div_freq=""):
+    """依台股二代健保補充保費規則（單次給付 >= 20,000 元扣 2.11%）計算預估全年稅後實領股息"""
+    if shares <= 0 or annual_div_per_share <= 0:
+        return 0
+    payouts_per_year = 12 if "月" in div_freq else (4 if "季" in div_freq else (2 if "半年" in div_freq else 1))
+    gross_annual = shares * annual_div_per_share
+    single_payout = gross_annual / payouts_per_year
+    if single_payout >= 20000:
+        net_single = single_payout * (1.0 - 0.0211) - 10
+        return max(0, int(round(net_single * payouts_per_year)))
+    return int(round(gross_annual))
 
 
 def fetch_tw_quote_and_div(code="", name="", ttl_sec=600):
