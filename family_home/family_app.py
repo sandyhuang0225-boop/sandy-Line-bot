@@ -958,7 +958,7 @@ def build_vault_card(role):
             ("📦 股票／現金", f"${s['stock_value']:,} ／ ${s['cash_value']:,}", "#334155"),
             ("🏆 含息總獲利", f"{'+' if s['total_gain']>=0 else ''}{s['total_gain']:,}（真實報酬 {s['roi_pct']}%）", "#059669" if s["total_gain"] >= 0 else "#E11D48"),
             ("💰 已實現／實領配息", f"{'+' if s['realized_profit']>=0 else ''}${s['realized_profit']:,} ／ +${s['total_div']:,}", "#7C3AED"),
-            ("💤 預估年領股息", f"約 NT$ {s['est_annual_div']:,}／年（殖利率 {s['est_yield_pct']}%）", "#0284C7"),
+            ("💵 預估稅後年息", f"約 NT$ {s['est_annual_div']:,}／年（殖利率 {s['est_yield_pct']}%）", "#0284C7"),
             extra_row,
             ("---", "", ""),
             ("", "🔒 由媽媽 Sandy 代管守護中・點擊下方查看即時現價、賣股戰績與配息明細！", "#475569"),
@@ -978,8 +978,8 @@ def build_calc_card(role):
         [
             ("", "發薪日最重要的第一個習慣：先存下未來的底氣、盡完對家的責任，剩下的每一塊錢都能開心安心花！", "#1E293B"),
             ("---", "", ""),
-            ("🟦 第一桶先存", "自動轉進媽媽代管股票交割戶", "#0284C7"),
-            ("🟧 第二桶家用", "力宇$6,000／迎昕畢業後$10,000", "#D97706"),
+            ("🟦 第一桶先存", "與家用合併先轉媽媽帳戶，確認後代轉證券戶", "#0284C7"),
+            ("🟧 第二桶家用", "力宇$6,000／迎昕畢業後$10,000（同筆轉媽媽）", "#D97706"),
             ("🟩 第三桶零用", "算出每天可安心花多少錢！", "#059669"),
         ],
         [
@@ -1545,6 +1545,19 @@ def _confirm_checkin_record(rec_id, mode="secret"):
             user_note = r[10].strip()
             now_s = tw_now_str()
 
+            if mode == "reject":
+                ws.batch_update([
+                    {"range": f"E{idx}:F{idx}", "values": [["未收足退回", now_s]]},
+                    {"range": f"K{idx}", "values": [[f"媽媽帳戶尚未收足 NT$ {total_amt:,}，已退回請孩子確認"]]}
+                ], value_input_option="USER_ENTERED")
+                notify_member(
+                    member,
+                    f"⚠️ 媽媽剛剛核對銀行帳戶，尚未看到整筆 NT$ {total_amt:,} 入帳喔！\n\n"
+                    f"📌 提醒：請將「第一桶存金 NT$ {save_amt:,} ＋ 第二桶家用 NT$ {pub_amt:,}」合併整筆先轉入【媽媽 Sandy 的銀行帳戶】，"
+                    f"媽媽確認收足全額後，才會幫你把存金轉匯進證券戶買股滾複利喔！確認轉足後再重新回報一次 💛"
+                )
+                return True, f"⚠️ 已標記【未收足退回】（未入帳任何金額），並已發送 LINE 提醒 {member} 將整筆 NT$ {total_amt:,} 先轉入媽媽帳戶！"
+
             vault_ok, new_cash = (False, 0)
             if save_amt > 0:
                 vault_ok, new_cash = _credit_child_self_save_to_vault(member, save_amt, month)
@@ -1882,25 +1895,27 @@ def api_calc_transfer_notify():
 
     body_rows = [
         ("成員／月份", f"{member}（{m}）", "#0F172A"),
-        ("💰 應核對入帳總額", f"NT$ {total_amt:,}", "#BE123C"),
-        ("🟦 第一桶（投資存金）", f"NT$ {save_amt:,}（待轉元大滾利）", "#0284C7"),
+        ("💰 媽媽帳戶應收總額", f"NT$ {total_amt:,}", "#BE123C"),
+        ("🟦 第一桶（投資存金）", f"NT$ {save_amt:,}（收齊後代轉證券戶）", "#0284C7"),
         ("🟧 第二桶（汐止家用）", f"NT$ {home_amt:,}（帶入透明開支）", "#D97706"),
     ]
     if note:
         body_rows.append(("📝 轉帳備註", note, "#475569"))
     body_rows.extend([
         ("---", "", ""),
-        ("", "請核對銀行帳戶入帳無誤後，點下方按鈕一鍵同步更新【股票金庫＋家庭透明開支＋秘密存摺】：", "#475569"),
+        ("", f"請先打開【媽媽自己的銀行帳戶】確認已收到整筆 NT$ {total_amt:,} 後再按確認（若未收足可點退回）：", "#475569"),
     ])
 
     if home_amt > 0:
         btns = [
-            {"type": "message", "label": f"🎁 確認收到 ${total_amt:,}（入庫＋家用密存）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
-            {"type": "message", "label": f"✅ 確認收到 ${total_amt:,}（入庫＋家用實貼）", "text": f"確認家用|{rec_id}|public", "style": "secondary", "color": "#E2E8F0"},
+            {"type": "message", "label": f"🎁 已收足 ${total_amt:,}（入庫＋家用密存）", "text": f"確認家用|{rec_id}|secret", "color": "#BE123C"},
+            {"type": "message", "label": f"✅ 已收足 ${total_amt:,}（入庫＋家用實貼）", "text": f"確認家用|{rec_id}|public", "color": "#059669"},
+            {"type": "message", "label": "❌ 尚未收足全額（退回請他確認）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
         ]
     else:
         btns = [
-            {"type": "message", "label": f"✅ 確認收到存金 ${save_amt:,} 並入帳金庫", "text": f"確認家用|{rec_id}|secret", "color": "#059669"},
+            {"type": "message", "label": f"✅ 已收足 ${save_amt:,} 並入帳金庫", "text": f"確認家用|{rec_id}|secret", "color": "#059669"},
+            {"type": "message", "label": "❌ 尚未收到款項（退回請他確認）", "text": f"確認家用|{rec_id}|reject", "style": "secondary", "color": "#E2E8F0"},
         ]
 
     notify_mom(make_card(

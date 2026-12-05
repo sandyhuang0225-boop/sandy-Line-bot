@@ -559,16 +559,16 @@ CALCULATOR_HTML = """<!DOCTYPE html>
 
     <div class="row-item">
       <div>
-        <div style="font-weight:800;color:#7dd3fc;">🟦 第一桶：先存投資戶（自動轉進媽媽代管交割戶）</div>
-        <div class="muted">銀行設預約轉帳 → 券商定期定額買 0050，花不到才存得住！</div>
+        <div style="font-weight:800;color:#7dd3fc;">🟦 第一桶：先存投資金（與家用合併先轉媽媽帳戶）</div>
+        <div class="muted">先整筆轉入媽媽帳戶核對，確認收足後再由媽媽轉匯至你的證券戶買股滾複利！</div>
       </div>
       <div style="font-size:18px;font-weight:900;color:#38bdf8;" id="saveAmt">$0</div>
     </div>
 
     <div class="row-item">
       <div>
-        <div style="font-weight:800;color:#fde68a;">🟧 第二桶：汐止家共同分攤（自動轉媽媽帳戶）</div>
-        <div class="muted">對家負責的第一步，轉完記得點 LINE「我已轉帳」累積紀錄</div>
+        <div style="font-weight:800;color:#fde68a;">🟧 第二桶：汐止家共同分攤（同筆轉入媽媽帳戶）</div>
+        <div class="muted">與第一桶存金加總「一筆轉給媽媽」最清楚，對帳後即點亮透明帳本！</div>
       </div>
       <div style="font-size:18px;font-weight:900;color:#fbbf24;" id="homeAmt">$0</div>
     </div>
@@ -603,27 +603,28 @@ CALCULATOR_HTML = """<!DOCTYPE html>
 
   <!-- 💸 本月轉帳確認與一鍵通知媽媽 -->
   <div class="card" style="border-color:rgba(245,158,11,0.55);background:linear-gradient(145deg,rgba(245,158,11,0.16),rgba(30,41,59,0.96));">
-    <div class="sec-title">💸 確認金額並完成轉帳・一鍵通知媽媽對帳</div>
-    <div class="muted" style="margin-bottom:10px;">
-      完成銀行轉帳後按下按鈕，系統會立刻通知媽媽 Sandy 對帳。媽媽點確認後，<b>存金會自動加入你的成長金庫（轉入元大滾複利）</b>，<b>家用也會自動點亮家庭透明帳本</b>！
+    <div class="sec-title">💸 合併轉入媽媽帳戶・一鍵通知媽媽對帳</div>
+    <div style="background:rgba(245,158,11,0.14);border:1px solid rgba(251,191,36,0.4);border-radius:10px;padding:9px 11px;margin-bottom:10px;font-size:12px;color:#fef3c7;line-height:1.55;">
+      📌 <b>轉帳規則（必讀）</b>：請將「<b>第一桶存金 ＋ 第二桶家用</b>」合併成<b>一整筆總金額</b>，直接轉入<b>【媽媽 Sandy 的銀行帳戶】</b>！<br>
+      媽媽核對帳戶確實收足全額後，才會按下確認，並由媽媽再轉匯至你的證券戶買股滾複利喔！
     </div>
     <div style="background:rgba(15,23,42,0.65);border:1px solid rgba(255,255,255,0.10);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px;">
       <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-        <span style="color:#7dd3fc;font-weight:700;">🟦 第一桶存金（進元大滾利）</span>
+        <span style="color:#7dd3fc;font-weight:700;">🟦 第一桶存金（媽媽對帳後代轉證券戶）</span>
         <b id="sumSaveTxt" style="color:#38bdf8;">$0</b>
       </div>
       <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-        <span style="color:#fde68a;font-weight:700;">🟧 第二桶家用（帶入透明開支）</span>
+        <span style="color:#fde68a;font-weight:700;">🟧 第二桶家用（對帳後帶入透明開支）</span>
         <b id="sumHomeTxt" style="color:#fbbf24;">$0</b>
       </div>
       <div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);font-size:15px;">
-        <span style="font-weight:800;color:#fff;">💰 本次轉帳總額</span>
+        <span style="font-weight:800;color:#fff;">💰 應轉入媽媽帳戶總額</span>
         <b id="sumTotalTxt" style="color:#34d399;font-size:17px;">NT$ 0</b>
       </div>
     </div>
-    <input type="text" id="trNote" placeholder="選填備註：例 12月轉帳、帳號末五碼..." style="margin-bottom:10px;">
+    <input type="text" id="trNote" placeholder="選填備註：例 12月轉帳、轉出帳號末五碼..." style="margin-bottom:10px;">
     <button id="trBtn" class="btn" type="button" onclick="submitTransferNotify()">
-      💸 我已轉帳 0 元（0 元存金 ＋ 0 元家用）
+      💸 我已轉入媽媽帳戶 0 元（0 存金 ＋ 0 家用）
     </button>
     <div id="trDoneBox" style="display:none;margin-top:10px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);border-radius:12px;padding:11px 12px;font-size:13px;color:#d1fae5;line-height:1.6;"></div>
   </div>
@@ -726,7 +727,7 @@ function renderAll(overridePct) {
   document.getElementById('sumTotalTxt').textContent = 'NT$ ' + totalTransfer.toLocaleString();
   const btn = document.getElementById('trBtn');
   if (!btn.dataset.sent) {
-    btn.textContent = `💸 我已轉帳 ${totalTransfer.toLocaleString()} 元（${save.toLocaleString()} 存金 ＋ ${home.toLocaleString()} 家用）`;
+    btn.textContent = `💸 我已轉入媽媽帳戶 ${totalTransfer.toLocaleString()} 元（存金 ${save.toLocaleString()} ＋ 家用 ${home.toLocaleString()}）`;
   }
 }
 async function submitTransferNotify() {
@@ -735,7 +736,7 @@ async function submitTransferNotify() {
     alert('請先設定大於 0 元的存金或家用金額喔！');
     return;
   }
-  if (!confirm(`確認已完成銀行轉帳共 NT$ ${totalTransfer.toLocaleString()} 元嗎？\n• 第一桶存金：$${_curSave.toLocaleString()}\n• 第二桶家用：$${_curHome.toLocaleString()}\n\n按下確定後將立即發送 LINE 通知給媽媽 Sandy 對帳！`)) {
+  if (!confirm(`請確認是否已將整筆 NT$ ${totalTransfer.toLocaleString()} 元轉入【媽媽 Sandy 的銀行帳戶】？\n• 第一桶存金：$${_curSave.toLocaleString()}（媽媽收齊後代轉你的證券戶）\n• 第二桶家用：$${_curHome.toLocaleString()}\n\n按下確定後將立即通知媽媽核對帳戶！`)) {
     return;
   }
   const btn = document.getElementById('trBtn');
@@ -1402,18 +1403,21 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
           </div>
           {% if c.status == '已確認' %}
             <span class="badge badge-mint">已確認</span>
+          {% elif c.status == '未收足退回' %}
+            <span class="badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">已退回重填</span>
           {% else %}
             <span class="badge badge-rose">待媽媽確認</span>
           {% endif %}
         </div>
-        {% if c.status != '已確認' %}
-        <div style="display:flex;gap:8px;">
+        {% if c.status not in ('已確認', '未收足退回') %}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
           {% if c.public_amt > 0 %}
-          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 確認 ${{ "{:,}".format(c.total_amt) }}（入庫＋家用密存）</button>
-          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">入庫＋家用實貼</button>
+          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.total_amt) }}（入庫＋家用密存）</button>
+          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">入庫＋實貼</button>
           {% else %}
-          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">✅ 確認收到存金 ${{ "{:,}".format(c.save_amt) }} 並入帳金庫</button>
+          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">✅ 已收足 ${{ "{:,}".format(c.save_amt) }} 並入帳金庫</button>
           {% endif %}
+          <button class="btn btn-ghost btn-sm" style="color:#fda4af;border-color:rgba(251,113,133,0.4);" onclick="confirmCheckin('{{ c.id }}','reject')">❌ 未收足退回</button>
         </div>
         {% endif %}
       </div>
