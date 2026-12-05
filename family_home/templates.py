@@ -972,22 +972,37 @@ HOME_LEDGER_HTML = """<!DOCTYPE html>
     {% endif %}
   </div>
 
-  <!-- 明細列表 -->
+  <!-- 三人協助家用支出總表（細項保留於雲端試算表） -->
   <div class="card">
-    <div class="sec-title">🧾 {{ month }} 家庭公費支出明細</div>
-    {% if items %}
-      {% for it in items %}
-      <div class="row-item">
-        <div>
-          <div style="font-weight:700;font-size:14px;">{{ it.item }} <span class="badge" style="font-size:10px;padding:2px 6px;">{{ it.category }}</span></div>
-          <div class="muted">{{ it.date }}｜付款：{{ it.payer }}{% if it.note %}｜{{ it.note }}{% endif %}</div>
-        </div>
-        <div style="font-weight:800;font-size:15px;">${{ "{:,}".format(it.amount) }}</div>
+    <div class="sec-title">📊 {{ month }} 家用支出分列（明細保留於雲端）</div>
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;color:#fde68a;">🏠 固定家用：房貸 ＋ 管理費</div>
+        <div class="muted">房貸 ${{ "{:,}".format(fixed_mortgage) }} ＋ 管理費 ${{ "{:,}".format(fixed_mgmt) }}（預設固定）</div>
       </div>
-      {% endfor %}
-    {% else %}
-      <div class="muted">本月尚未記錄其他變動開銷。</div>
-    {% endif %}
+      <div class="gold-txt" style="font-weight:900;font-size:16px;">NT$ {{ "{:,}".format(fixed_total) }}</div>
+    </div>
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;">👑 媽媽 Sandy 協助家用支出</div>
+        <div class="muted">全聯食材／水電瓦斯／日常支出{% if mom_extra_cnt %}（共 {{ mom_extra_cnt }} 筆・細項存於雲端）{% else %}（本月尚無額外支出）{% endif %}</div>
+      </div>
+      <div style="font-weight:900;font-size:16px;color:#fbbf24;">NT$ {{ "{:,}".format(mom_extra_exp) }}</div>
+    </div>
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;color:#7dd3fc;">👩 迎昕協助家用支出</div>
+        <div class="muted">本月分攤入帳 ＋ 自付家用支出</div>
+      </div>
+      <div style="font-weight:900;font-size:16px;color:#7dd3fc;">NT$ {{ "{:,}".format(yx_assist_total) }}</div>
+    </div>
+    <div class="row-item">
+      <div>
+        <div style="font-weight:800;font-size:14px;color:#6ee7b7;">🧑 力宇協助家用支出</div>
+        <div class="muted">本月分攤入帳 ＋ 自付家用支出</div>
+      </div>
+      <div style="font-weight:900;font-size:16px;color:#34d399;">NT$ {{ "{:,}".format(ly_assist_total) }}</div>
+    </div>
   </div>
 
   <!-- 快速記一筆家用 / 全聯採買 -->

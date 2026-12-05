@@ -2033,11 +2033,21 @@ def page_home_ledger():
     if req_m not in months:
         months.insert(0, req_m)
     total_cost = sum(i["amount"] for i in items)
+    fixed_mortgage = sum(i["amount"] for i in items if i["category"] == "房屋貸款")
+    fixed_mgmt = sum(i["amount"] for i in items if i["category"] == "社區管理費")
+    fixed_total = fixed_mortgage + fixed_mgmt
+    other_items = [i for i in items if i["category"] not in ("房屋貸款", "社區管理費")]
+    mom_extra_items = [i for i in other_items if is_mom_payer(i["payer"])]
+    yx_self_items = [i for i in other_items if i["payer"].strip() == "迎昕"]
+    ly_self_items = [i for i in other_items if i["payer"].strip() == "力宇"]
+    mom_extra_exp = sum(i["amount"] for i in mom_extra_items)
+    yx_self_exp = sum(i["amount"] for i in yx_self_items)
+    ly_self_exp = sum(i["amount"] for i in ly_self_items)
     # 嚴格僅讀公開欄位，絕不載入隱藏存摺
     checkins = [c for c in load_checkins(include_secret=False) if c["month"] == req_m and c["status"] == "已確認"]
     liyu_paid = sum(c["public_amt"] for c in checkins if c["member"] == "力宇")
     yingxin_paid = sum(c["public_amt"] for c in checkins if c["member"] == "迎昕")
-    mom_share = max(0, total_cost - liyu_paid - yingxin_paid)
+    mom_share = max(0, total_cost - liyu_paid - yingxin_paid - yx_self_exp - ly_self_exp)
     mom_pct = round((mom_share / total_cost) * 100, 1) if total_cost > 0 else 100.0
     return render_template_string(
         HOME_LEDGER_HTML,
@@ -2048,12 +2058,19 @@ def page_home_ledger():
         items=items,
         checkins=checkins,
         total_cost=total_cost,
+        fixed_mortgage=fixed_mortgage,
+        fixed_mgmt=fixed_mgmt,
+        fixed_total=fixed_total,
+        mom_extra_exp=mom_extra_exp,
+        mom_extra_cnt=len(mom_extra_items),
+        yx_assist_total=yingxin_paid + yx_self_exp,
+        ly_assist_total=liyu_paid + ly_self_exp,
         mom_share=mom_share,
         mom_pct=mom_pct,
-        liyu_paid=liyu_paid,
-        liyu_status="✅ 已盡責分攤" if liyu_paid > 0 else (f"假日型 ${cfg['liyu_home']:,}" if cfg['liyu_home'] > 0 else "金額待討論"),
-        yingxin_paid=yingxin_paid,
-        yingxin_status="✅ 已盡責分攤" if yingxin_paid > 0 else "學生期免分攤✨",
+        liyu_paid=liyu_paid + ly_self_exp,
+        liyu_status="✅ 已盡責分攤" if (liyu_paid + ly_self_exp) > 0 else (f"假日型 ${cfg['liyu_home']:,}" if cfg['liyu_home'] > 0 else "金額待討論"),
+        yingxin_paid=yingxin_paid + yx_self_exp,
+        yingxin_status="✅ 已盡責分攤" if (yingxin_paid + yx_self_exp) > 0 else "學生期免分攤✨",
     )
 
 
