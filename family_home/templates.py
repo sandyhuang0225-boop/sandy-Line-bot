@@ -1410,14 +1410,13 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
           {% endif %}
         </div>
         {% if c.status not in ('已確認', '未收足退回') %}
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           {% if c.public_amt > 0 %}
-          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.total_amt) }}（入庫＋家用密存）</button>
-          <button class="btn btn-ghost btn-sm" onclick="confirmCheckin('{{ c.id }}','public')">入庫＋實貼</button>
+          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.total_amt) }}（入庫＋入秘密存摺）</button>
           {% else %}
-          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">✅ 已收足 ${{ "{:,}".format(c.save_amt) }} 並入帳金庫</button>
+          <button class="btn btn-rose btn-sm" style="flex:1;" onclick="confirmCheckin('{{ c.id }}','secret')">🎁 已收足 ${{ "{:,}".format(c.save_amt) }}（存金入帳金庫）</button>
           {% endif %}
-          <button class="btn btn-ghost btn-sm" style="color:#fda4af;border-color:rgba(251,113,133,0.4);" onclick="confirmCheckin('{{ c.id }}','reject')">❌ 未收足退回</button>
+          <button class="btn btn-ghost btn-sm" style="color:#fda4af;border-color:rgba(251,113,133,0.4);" onclick="confirmCheckin('{{ c.id }}','reject')">❌ 尚未收足退回</button>
         </div>
         {% endif %}
       </div>
