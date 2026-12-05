@@ -594,10 +594,8 @@ CALCULATOR_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="nav-footer">
-    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
-    <a href="/family/home_ledger?role={{ role }}">🏡 養家帳本</a>
-    <a href="/family/charter">📜 理財公約</a>
+  <div style="margin-top:16px;">
+    <a class="btn btn-ghost" href="/family/vault?role={{ role }}">💰 返回我的成長金庫</a>
   </div>
 </div>
 
@@ -737,11 +735,6 @@ LEARNING_HTML = """<!DOCTYPE html>
     <div class="muted" style="margin-top:8px;text-align:center;">也可以直接把證照照片傳到 LINE 聊天室給媽媽看喔！</div>
   </div>
 
-  <div class="nav-footer">
-    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
-    <a href="/family/calculator?role={{ role }}">📊 先存後花</a>
-    <a href="/family/charter">📜 理財公約</a>
-  </div>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -862,11 +855,6 @@ HOME_LEDGER_HTML = """<!DOCTYPE html>
     <button class="btn btn-mint" style="margin-top:14px;" onclick="addExpense()">💾 記進汐止養家帳本</button>
   </div>
 
-  <div class="nav-footer">
-    <a href="/family/vault?role={{ role }}">💰 我的金庫</a>
-    <a href="/family/calculator?role={{ role }}">📊 先存後花</a>
-    <a href="/family/charter">📜 理財公約</a>
-  </div>
 </div>
 <div id="toast" class="toast"></div>
 <script>
@@ -976,11 +964,6 @@ CHARTER_HTML = """<!DOCTYPE html>
     <a class="btn" href="/family/sign">✍️ 進入 OKSIGN 線上簽署《附條件理財贈與與代管契約》</a>
   </div>
 
-  <div class="nav-footer">
-    <a href="/family/vault?role=迎昕">💰 我的金庫</a>
-    <a href="/family/calculator">📊 先存後花</a>
-    <a href="/family/home_ledger">🏡 養家帳本</a>
-  </div>
 </div>
 </body>
 </html>
@@ -1118,10 +1101,8 @@ SIGN_CONTRACT_HTML = """<!DOCTYPE html>
     <button type="button" class="btn btn-ghost" style="margin-top:8px;" onclick="window.print()">🖨️ 列印／存成 PDF 留存</button>
   </div>
 
-  <div class="nav-footer no-print">
-    <a href="/family/charter">📜 回理財公約</a>
-    <a href="/family/vault?role=迎昕">👩 迎昕金庫</a>
-    <a href="/family/vault?role=力宇">🧑 力宇金庫</a>
+  <div class="no-print" style="margin-top:16px;">
+    <a class="btn btn-ghost" href="/family/charter">📜 返回家庭理財公約</a>
   </div>
 </div>
 
