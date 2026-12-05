@@ -525,23 +525,14 @@ CALCULATOR_HTML = """<!DOCTYPE html>
   <div class="card card-gold">
     <div class="sec-title">💡 鐵律：薪水一入帳，先存投資＋盡責家用，剩下的再安心花！</div>
     <div class="muted" style="margin-bottom:8px;color:#fef3c7;">✨ 本制度自 <b>2027 年 1 月 1 日</b> 正式啟動！目前第一桶存金與第二桶家用預設為 $0，可自由拉動滑桿試算規劃：</div>
-    <label class="fld-label">1. 選擇成員身分（目前家用預設 $0，亦可選試算情境）</label>
+    <label class="fld-label">1. 選擇成員身分（家用金額 2027 年家庭會議討論後再確認）</label>
     <select id="modeSel" onchange="onModeChange()">
       <option value="力宇|{{ cfg.liyu_home }}" {% if role!='迎昕' %}selected{% endif %}>🧑 力宇（目前家用 ${{ "{:,}".format(cfg.liyu_home) }}・2027/01 啟動）</option>
       <option value="迎昕|{{ cfg.yingxin_home }}" {% if role=='迎昕' %}selected{% endif %}>👩 迎昕（目前家用 ${{ "{:,}".format(cfg.yingxin_home) }}・2027/01 啟動）</option>
-      <option value="力宇|6000">🧑 【2027試算】力宇・假日回家型（家用 $6,000／月）</option>
-      <option value="力宇|8000">🧑 【2027試算】力宇・退伍全住小房（家用 $8,000／月）</option>
-      <option value="迎昕|10000">👩 【2027試算】迎昕・畢業全住大房（家用 $10,000／月）</option>
     </select>
 
     <label class="fld-label">2. 輸入本月實領薪水（元）</label>
-    <input type="number" id="salaryInp" value="{% if role=='迎昕' %}14000{% else %}38000{% endif %}" min="0" step="500" oninput="onSalaryOrSlider()">
-    <div class="quick-chips">
-      <button class="chip" type="button" onclick="setSal(12000)">打工 $12,000</button>
-      <button class="chip" type="button" onclick="setSal(32000)">新鮮人 $32,000</button>
-      <button class="chip" type="button" onclick="setSal(38000)">軍薪 $38,000</button>
-      <button class="chip" type="button" onclick="setSal(45000)">進階 $45,000</button>
-    </div>
+    <input type="number" id="salaryInp" value="0" min="0" step="500" oninput="onSalaryOrSlider()">
 
     <label class="fld-label">3. 先存進股票投資戶的比例：<span id="pctLbl" class="gold-txt" style="font-size:16px;">0%</span> <span id="pctMood" class="badge badge-sky" style="margin-left:6px;">拉動滑桿開始試算</span></label>
     <input type="range" id="savePct" min="0" max="75" step="5" value="0" oninput="onSalaryOrSlider()" style="padding:0;accent-color:#38bdf8;">
@@ -624,7 +615,14 @@ CALCULATOR_HTML = """<!DOCTYPE html>
         <b id="sumTotalTxt" style="color:#34d399;font-size:17px;">NT$ 0</b>
       </div>
     </div>
-    <input type="text" id="trNote" placeholder="選填備註：例 12月轉帳、轉出帳號末五碼..." style="margin-bottom:10px;">
+    <div style="background:rgba(15,23,42,0.65);border:1px solid rgba(251,191,36,0.45);border-radius:12px;padding:11px 12px;margin-bottom:10px;">
+      <div style="font-size:12px;color:#fde68a;font-weight:700;margin-bottom:4px;">🏦 媽媽收款帳戶</div>
+      <div style="font-size:15px;font-weight:800;color:#fff;">{{ cfg.bank_name }}{% if cfg.bank_code %}（代號 {{ cfg.bank_code }}）{% endif %}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;">
+        <b id="bankAcct" style="font-size:19px;letter-spacing:1px;color:#fbbf24;word-break:break-all;">{{ cfg.bank_account }}</b>
+        <button type="button" class="btn btn-ghost btn-sm" style="width:auto;flex-shrink:0;" onclick="copyAcct()">📋 複製帳號</button>
+      </div>
+    </div>
     <button id="trBtn" class="btn" type="button" onclick="submitTransferNotify()">
       💸 我已轉入媽媽帳戶 0 元（0 存金 ＋ 0 家用）
     </button>
@@ -649,10 +647,21 @@ function showCalcToast(msg) {
   setTimeout(() => t.style.display = 'none', 3000);
 }
 function parseMode() {
-  const raw = document.getElementById('modeSel').value || '力宇|6000';
+  const raw = document.getElementById('modeSel').value || '力宇|0';
   const parts = raw.split('|');
   _curMember = parts[0] || '力宇';
   _curHome = parseInt(parts[1], 10) || 0;
+}
+async function copyAcct() {
+  const acct = (document.getElementById('bankAcct').textContent || '').trim();
+  try {
+    await navigator.clipboard.writeText(acct);
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = acct; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+  }
+  showCalcToast('📋 已複製帳號 ' + acct);
 }
 function setSal(v) {
   document.getElementById('salaryInp').value = v;
@@ -745,7 +754,6 @@ async function submitTransferNotify() {
     return;
   }
   const btn = document.getElementById('trBtn');
-  const note = document.getElementById('trNote').value.trim();
   btn.disabled = true;
   btn.textContent = '⏳ 正在傳送通知給媽媽...';
   try {
@@ -755,8 +763,7 @@ async function submitTransferNotify() {
       body: JSON.stringify({
         member: _curMember,
         save_amt: _curSave,
-        home_amt: _curHome,
-        note: note
+        home_amt: _curHome
       })
     });
     const d = await res.json();
@@ -1091,9 +1098,10 @@ CHARTER_HTML = """<!DOCTYPE html>
     <div class="sec-title">🏡 四、汐止家共同分攤標準</div>
     <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
       • <b>學生就讀期（迎昕目前打工中）</b>：<b>NT$ 0</b>（免分攤家用；回汐止刷媽媽卡去全聯買全家食材歸家庭公費，感謝採買貢獻！）。<br>
-      • <b>假日回家型（力宇目前隔週回家）</b>：<b>NT$ {{ "{:,}".format(cfg.liyu_home) }}／月</b>。<br>
-      • <b>全住汐止家・大房（迎昕畢業上班後）</b>：<b>NT$ {{ "{:,}".format(cfg.full_big) }}／月</b>。<br>
-      • <b>全住汐止家・小房（未來力宇退伍全住）</b>：<b>NT$ {{ "{:,}".format(cfg.full_small) }}／月</b>（考量房間面積較小約 1/3）。
+      • <b>假日回家型（力宇目前隔週回家）</b>：<b>待家庭會議討論確認</b>。<br>
+      • <b>全住汐止家・大房（迎昕畢業上班後）</b>：<b>待家庭會議討論確認</b>。<br>
+      • <b>全住汐止家・小房（未來力宇退伍全住）</b>：<b>待家庭會議討論確認</b>（考量房間面積較小）。<br>
+      • 💬 所有家用金額都會等 2027 年一家人討論過、取得共識後才決定，不會單方面訂定。
     </div>
   </div>
 
@@ -1105,6 +1113,29 @@ CHARTER_HTML = """<!DOCTYPE html>
       • 中階證照／語言檢定：<b>NT$ {{ "{:,}".format(cfg.reward_mid) }}</b><br>
       • 技能進修／初階證照：<b>NT$ {{ "{:,}".format(cfg.reward_low) }}</b><br>
       只要有學習動力與成果，隨時都能拍照向媽媽提出申請！
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">🧹 六、家的照顧，是每個人的責任</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      這個家不只是媽媽一個人的。<b>家務的整理與維持整潔，是我們每個人都要一起承擔的責任。</b><br>
+      誰負責做什麼、每個人照顧哪些區域，會由全家人一起討論後，再寫進這份公約。
+      <div style="margin-top:10px;background:rgba(15,23,42,0.6);border:1px dashed rgba(251,191,36,0.55);border-radius:12px;padding:10px 12px;">
+        <div style="font-weight:800;color:#fde68a;margin-bottom:4px;">📋 家務分工表（待家庭會議討論後填入）</div>
+        <div>👑 媽媽 Sandy：<span style="color:#94a3b8;">待討論</span></div>
+        <div>👩 迎昕：<span style="color:#94a3b8;">待討論</span></div>
+        <div>🧑 力宇：<span style="color:#94a3b8;">待討論</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sec-title">👀 七、公開透明，互相看見</div>
+    <div class="muted" style="font-size:13.5px;color:#e2e8f0;line-height:1.75;">
+      家庭帳本、學習榮譽牆、共同行事曆與共同小目標，<b>一家三口都看得到</b>，讓我們看見彼此的付出與時間，一起吃飯、聊天、出去玩。<br>
+      每個人的證券專戶，只有本人與媽媽可以查看。<br>
+      媽媽也會依一年來每個人對家的責任感，在年度給予一份回饋 💛
     </div>
   </div>
 
@@ -1221,7 +1252,9 @@ SIGN_CONTRACT_HTML = """<!DOCTYPE html>
 
     <h3>第五條｜家庭共同責任（汐止家透明帳本）</h3>
     <div>
-      汐止家開支公開透明，依階段共同分攤家用：學生打工期 $0／月、假日回家型（力宇）$6,000／月、全住小房 $8,000／月、全住大房（迎昕畢業後）$10,000／月；代買全家食材歸家庭公費。
+      汐止家開支公開透明，依階段共同分攤家用：學生打工期 $0／月；假日回家型（力宇）、全住小房、全住大房（迎昕畢業後）之金額，待一家三口於家庭會議討論取得共識後另行確認；代買全家食材歸家庭公費。<br>
+      <b>家的照顧，是每個人的責任：</b>家務的整理與維持整潔，是全家每個人都要一起承擔的責任，家務分工與各人負責區域，待家庭會議討論後補充。<br>
+      <b>公開透明：</b>家庭帳本、學習榮譽牆、共同行事曆與共同小目標，全家人皆可查看；個人證券專戶僅本人與媽媽可見。
     </div>
   </div>
 

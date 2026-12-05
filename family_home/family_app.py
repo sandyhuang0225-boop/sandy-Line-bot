@@ -448,8 +448,11 @@ def load_config():
         "dca_done": 0,
         "liyu_home": 0,
         "yingxin_home": 0,
-        "full_big": 10000,
-        "full_small": 8000,
+        "full_big": 0,
+        "full_small": 0,
+        "bank_name": "",
+        "bank_code": "",
+        "bank_account": "",
         "mortgage": 58900,
         "mgmt_fee": 7307,
         "reward_high": 30000,
@@ -481,6 +484,9 @@ def load_config():
         "獎勵_技能進修或初階證照": ("reward_low", parse_int),
         "帳戶解鎖條件": ("unlock_rule", str),
         "預計複利年化報酬率": ("cagr", parse_int),
+        "媽媽收款銀行": ("bank_name", str),
+        "媽媽收款銀行代號": ("bank_code", str),
+        "媽媽收款帳號": ("bank_account", str),
     }
     try:
         rows = ws.get_all_values()
@@ -1023,7 +1029,7 @@ def build_home_ledger_card(role):
         [
             ("🏠 本月養家總支出", f"NT$ {total:,}", "#0F172A"),
             ("👑 媽媽 Sandy 扛下", f"NT$ {mom_share:,}", "#D97706"),
-            ("🧑 力宇本月分攤", f"NT$ {ly_paid:,}" if ly_paid else "待打卡 ($6,000)", "#059669" if ly_paid else "#64748B"),
+            ("🧑 力宇本月分攤", f"NT$ {ly_paid:,}" if ly_paid else "待家庭會議討論", "#059669" if ly_paid else "#64748B"),
             ("👩 迎昕本月狀態", f"NT$ {yx_paid:,}" if yx_paid else "學生期免分攤✨", "#0284C7"),
             ("---", "", ""),
             ("", "公開呈現房貸、管理費、水電與全聯全家食材支出，讓一家三口一起看見家的重量 💛", "#475569"),
@@ -1709,7 +1715,7 @@ def page_home_ledger():
         mom_share=mom_share,
         mom_pct=mom_pct,
         liyu_paid=liyu_paid,
-        liyu_status="✅ 已盡責分攤" if liyu_paid > 0 else f"假日型 ${cfg['liyu_home']:,}",
+        liyu_status="✅ 已盡責分攤" if liyu_paid > 0 else (f"假日型 ${cfg['liyu_home']:,}" if cfg['liyu_home'] > 0 else "金額待討論"),
         yingxin_paid=yingxin_paid,
         yingxin_status="✅ 已盡責分攤" if yingxin_paid > 0 else "學生期免分攤✨",
     )
@@ -1912,7 +1918,7 @@ def api_calc_transfer_notify():
     save_amt = max(0, parse_int(d.get("save_amt", 0), 0))
     home_amt = max(0, parse_int(d.get("home_amt", 0), 0))
     total_amt = save_amt + home_amt
-    note = str(d.get("note", "")).strip()
+    note = ""
     if total_amt <= 0:
         return jsonify({"ok": False, "error": "轉帳總金額須大於 0 元"}), 400
 
