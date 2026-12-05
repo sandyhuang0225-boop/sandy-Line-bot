@@ -68,8 +68,11 @@ def clean_num(v, default=0.0):
 def normalize_code(code):
     c = str(code or "").strip().lstrip("'").upper()
     c = re.sub(r"\.(TW|TWO)$", "", c)
-    if c.isdigit() and len(c) <= 2:
-        c = c.zfill(4)
+    if c.isdigit():
+        if len(c) <= 2:
+            c = c.zfill(4)
+        elif len(c) == 3:
+            c = c.zfill(5)
     return c
 
 
