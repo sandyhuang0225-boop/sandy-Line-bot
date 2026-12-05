@@ -828,26 +828,40 @@ LEARNING_HTML = """<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- 榮譽紀錄 -->
+  <!-- 榮譽紀錄（全家三人公開可見） -->
   <div class="card">
-    <div class="sec-title">🎖️ 小宇宙學習榮譽牆</div>
+    <div class="sec-title">🎖️ 小宇宙學習榮譽牆（全家三人公開分享）</div>
     {% for r in records %}
-    <div class="row-item">
-      <div>
-        <div style="font-weight:800;font-size:14px;">
-          {{ r.member }}・{{ r.title }}
+    <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div>
+          <div style="font-weight:800;font-size:14px;">
+            {{ r.member }}・{{ r.title }}
+          </div>
+          <div class="muted">{{ r.date }}｜{{ r.category }}｜{{ r.note }}</div>
         </div>
-        <div class="muted">{{ r.date }}｜{{ r.category }}｜{{ r.note }}</div>
+        <div style="text-align:right;min-width:88px;flex-shrink:0;">
+          {% if r.status == '已核發' %}
+            <span class="badge badge-mint">已核發 ${{ "{:,}".format(r.approved_amt) }}</span>
+          {% elif r.status == '待審核' %}
+            <span class="badge badge-rose">審核中</span>
+          {% else %}
+            <span class="badge">{{ r.status }}</span>
+          {% endif %}
+        </div>
       </div>
-      <div style="text-align:right;min-width:84px;">
-        {% if r.status == '已核發' %}
-          <span class="badge badge-mint">已核發 ${{ "{:,}".format(r.approved_amt) }}</span>
-        {% elif r.status == '待審核' %}
-          <span class="badge badge-rose">審核中</span>
-        {% else %}
-          <span class="badge">{{ r.status }}</span>
-        {% endif %}
+      {% if r.pic_id %}
+      <div>
+        <a href="/family/api/cert_img/{{ r.pic_id }}" target="_blank">
+          <img src="/family/api/cert_img/{{ r.pic_id }}" alt="證照照片" style="max-width:100%;max-height:180px;border-radius:10px;border:1px solid rgba(251,191,36,0.35);object-fit:cover;">
+        </a>
       </div>
+      {% endif %}
+      {% if r.encouragement %}
+      <div style="background:rgba(245,158,11,0.14);border-left:3px solid #fbbf24;border-radius:8px;padding:7px 10px;font-size:12.5px;color:#fef3c7;">
+        💌 <b>媽媽的鼓勵：</b>{{ r.encouragement }}
+      </div>
+      {% endif %}
     </div>
     {% endfor %}
   </div>
@@ -869,8 +883,20 @@ LEARNING_HTML = """<!DOCTYPE html>
     </select>
     <label class="fld-label">證照／課程名稱與心得</label>
     <input type="text" id="apTitle" placeholder="例：多益 750 分、丙級證照、投資理財實戰課...">
-    <button class="btn" style="margin-top:14px;" onclick="submitApply()">🚀 送出申請並通知媽媽 Sandy</button>
-    <div class="muted" style="margin-top:8px;text-align:center;">也可以直接把證照照片傳到 LINE 聊天室給媽媽看喔！</div>
+    <input type="hidden" id="apPicId" value="">
+    <button class="btn" style="margin-top:14px;" onclick="submitApply()">🚀 送出申請並通知媽媽＆分享給全家</button>
+
+    <!-- AI 視覺拍照上傳證照按鍵（直接位於送出申請下方） -->
+    <div style="margin-top:14px;padding:12px;border-radius:12px;border:1.5px dashed rgba(167,139,250,0.65);background:rgba(124,58,237,0.12);">
+      <div style="font-weight:800;font-size:13.5px;color:#ddd6fe;margin-bottom:6px;">📸 AI 視覺拍照上傳證照／成績單</div>
+      <div class="muted" style="margin-bottom:8px;">直接拍照或選取證照照片，AI 會自動辨識名稱與級距填入上方欄位，照片也會公開留在榮譽牆上給全家看！</div>
+      <input type="file" id="certFile" accept="image/*" style="display:none;" onchange="uploadCertVision(this)">
+      <button type="button" id="certAiBtn" class="btn" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;" onclick="document.getElementById('certFile').click()">🤖 拍照／上傳證照（AI 自動辨識）</button>
+      <div id="certStatus" class="muted" style="margin-top:8px;color:#fde68a;font-weight:700;"></div>
+      <div id="certPreview" style="display:none;margin-top:8px;text-align:center;">
+        <img id="certThumb" src="" alt="預覽" style="max-width:100%;max-height:170px;border-radius:10px;border:1px solid rgba(251,191,36,0.45);">
+      </div>
+    </div>
   </div>
 
 </div>
@@ -881,20 +907,58 @@ function showToast(msg) {
   t.textContent = msg; t.style.display = 'block';
   setTimeout(() => t.style.display = 'none', 3000);
 }
+async function uploadCertVision(inp) {
+  if (!inp.files || !inp.files.length) return;
+  const btn = document.getElementById('certAiBtn');
+  const st = document.getElementById('certStatus');
+  btn.disabled = true; btn.textContent = '⏳ Gemini AI 正在判讀證照...';
+  st.textContent = '📤 上傳並辨識中，請稍候 3～5 秒...';
+  const fd = new FormData();
+  fd.append('image', inp.files[0]);
+  try {
+    const r = await fetch('/family/api/learning_vision', {method: 'POST', body: fd});
+    const d = await r.json();
+    if (d.ok) {
+      if (d.pic_id) document.getElementById('apPicId').value = d.pic_id;
+      if (d.img_url) {
+        document.getElementById('certThumb').src = d.img_url;
+        document.getElementById('certPreview').style.display = 'block';
+      }
+      if (d.ai_ok) {
+        if (d.title) document.getElementById('apTitle').value = d.title;
+        const sel = document.getElementById('apTier');
+        for (let i = 0; i < sel.options.length; i++) {
+          if (sel.options[i].value.startsWith(d.category + '|')) { sel.selectedIndex = i; break; }
+        }
+        st.textContent = '✅ AI 已辨識並填入！確認上方內容後，按下「🚀 送出申請」即可分享給全家！';
+        showToast('🤖 AI 證照辨識完成！');
+      } else {
+        st.textContent = '📸 照片已上傳保存！AI 未能看清文字，請手動填寫上方證照名稱後送出。';
+      }
+    } else {
+      st.textContent = '⚠️ ' + (d.error || '上傳失敗');
+    }
+  } catch (e) {
+    st.textContent = '⚠️ 上傳異常，請稍後再試';
+  }
+  btn.disabled = false; btn.textContent = '🤖 拍照／上傳證照（AI 自動辨識）';
+}
 async function submitApply() {
   const title = document.getElementById('apTitle').value.trim();
   if (!title) { alert('請先填寫證照或學習項目名稱喔！'); return; }
   const member = document.getElementById('apMember').value;
   const [category, amt] = document.getElementById('apTier').value.split('|');
+  const pic_id = document.getElementById('apPicId').value.trim();
   const res = await fetch('/family/api/learning_apply', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({member, category, title, amount: parseInt(amt, 10)})
+    body: JSON.stringify({member, category, title, amount: parseInt(amt, 10), pic_id})
   });
   const data = await res.json();
   if (data.ok) {
-    showToast('✅ 已送出申請並通知媽媽 Sandy！');
+    showToast('🎉 已送出申請並同步分享給全家＆通知媽媽！');
     document.getElementById('apTitle').value = '';
+    document.getElementById('apPicId').value = '';
     setTimeout(() => location.reload(), 1200);
   } else {
     alert('送出失敗：' + (data.error || '請稍後再試'));
@@ -1553,14 +1617,22 @@ MOM_SECRET_HTML = """<!DOCTYPE html>
 
   <!-- 第五格：待審核學習獎勵 -->
   <div class="card">
-    <div class="sec-title">🏆 學習獎勵申請審核</div>
+    <div class="sec-title">🏆 學習獎勵申請審核（核發後自動入證券戶現金＆全家同賀）</div>
     {% if pending_learning %}
       {% for r in pending_learning %}
       <div class="row-item" style="flex-direction:column;align-items:stretch;gap:8px;">
         <div><b>{{ r.member }}・{{ r.title }}</b>（{{ r.category }}｜建議 ${{ "{:,}".format(r.suggest_amt) }}）</div>
+        {% if r.pic_id %}
+        <div>
+          <a href="/family/api/cert_img/{{ r.pic_id }}" target="_blank">
+            <img src="/family/api/cert_img/{{ r.pic_id }}" alt="證照照片" style="max-width:100%;max-height:160px;border-radius:10px;border:1px solid rgba(251,191,36,0.35);">
+          </a>
+        </div>
+        {% endif %}
+        <input type="text" id="lrn_msg_{{ r.id }}" placeholder="💌 寫給孩子的謝謝與鼓勵的話（全家三人 LINE 都看得到！）">
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="number" id="lrn_{{ r.id }}" value="{{ r.suggest_amt }}" style="width:130px;padding:8px;">
-          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="approveLearning('{{ r.id }}')">✅ 核准並通知孩子</button>
+          <button class="btn btn-mint btn-sm" style="flex:1;" onclick="approveLearning('{{ r.id }}')">✅ 核准入證券戶＆全家同賀</button>
         </div>
       </div>
       {% endfor %}
@@ -1800,13 +1872,517 @@ async function addChildProfit() {
 }
 async function approveLearning(id) {
   const amt = parseInt(document.getElementById('lrn_' + id).value, 10) || 0;
+  const encouragement = (document.getElementById('lrn_msg_' + id)?.value || '').trim();
   const res = await fetch('/family/api/mom_approve_learning?key=' + ADMIN_KEY, {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({id, amount: amt})
+    body: JSON.stringify({id, amount: amt, encouragement})
   });
   const d = await res.json();
-  if (d.ok) { toast('🎉 已核准並發送通知！'); setTimeout(() => location.reload(), 900); }
+  if (d.ok) { toast('🏆 已核准、連動入證券戶現金並推播全家同賀！'); setTimeout(() => location.reload(), 1000); }
   else alert(d.error || '核准失敗');
+}
+</script>
+</body>
+</html>
+"""
+
+
+GOALS_HTML = """<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <title>📅 共同行事曆及提案｜{{ brand }}</title>
+  """ + BASE_STYLE + """
+  <style>
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+    .cal-hdr { text-align: center; font-size: 11px; font-weight: 800; color: #94a3b8; padding: 4px 0; }
+    .cal-cell {
+      min-height: 62px; background: rgba(15,23,42,0.65); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px; padding: 4px 3px; font-size: 10px; overflow: hidden;
+    }
+    .cal-cell.all-free { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.10); }
+    .cal-cell.day-free { border-color: rgba(56,189,248,0.45); }
+    .cal-day { font-weight: 800; font-size: 11px; color: #e2e8f0; margin-bottom: 2px; display: flex; justify-content: space-between; }
+    .ev-chip { border-radius: 4px; padding: 1px 3px; margin-top: 2px; font-size: 9.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev-Sandy { background: rgba(251,191,36,0.22); color: #fde68a; }
+    .ev-迎昕 { background: rgba(56,189,248,0.22); color: #bae6fd; }
+    .ev-力宇 { background: rgba(52,211,153,0.22); color: #a7f3d0; }
+    .tab-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .tab-btn { flex: 1; padding: 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(15,23,42,0.55); color: #cbd5e1; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .tab-btn.active { background: linear-gradient(135deg,#6366f1,#4338ca); color: #fff; border-color: #818cf8; }
+    .pv-row { background: rgba(15,23,42,0.75); border: 1px solid rgba(167,139,250,0.35); border-radius: 10px; padding: 8px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand-bar">
+    <div class="brand-title">✨ {{ brand }}</div>
+    <span class="badge badge-purple">📅 共同行事曆及提案</span>
+  </div>
+
+  <!-- 身分切換（方便確認目前以誰的身分標記／提案） -->
+  <div class="card" style="padding:10px 14px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span class="muted" style="color:#e2e8f0;font-weight:700;">目前操作身分：</span>
+      <select id="roleSel" onchange="location.href='/family/goals?month={{ month }}&role='+encodeURIComponent(this.value)" style="width:auto;padding:6px 12px;font-size:13px;">
+        <option value="Sandy" {% if role=='Sandy' %}selected{% endif %}>👑 媽媽 Sandy</option>
+        <option value="迎昕" {% if role=='迎昕' %}selected{% endif %}>👩 姊姊 迎昕</option>
+        <option value="力宇" {% if role=='力宇' %}selected{% endif %}>🧑 弟弟 力宇</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 一、家庭共同行事曆 -->
+  <div class="card card-gold">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div class="sec-title" style="margin:0;">📅 {{ month }} 家庭共同行事曆（全家公開）</div>
+      <select onchange="location.href='/family/goals?month='+this.value+'&role={{ role }}'" style="width:auto;padding:5px 10px;font-size:13px;">
+        {% for m in months %}
+        <option value="{{ m }}" {% if m==month %}selected{% endif %}>{{ m }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="muted" style="margin-top:6px;color:#fef3c7;">
+      迎昕打工／力宇值班／私人行程皆可標記，三個人都看得到，方便喬出一起吃飯、出去玩的時間！
+    </div>
+
+    <!-- 自動算出全家共同空檔 -->
+    <div style="background:rgba(15,23,42,0.68);border-radius:12px;padding:10px 12px;margin-top:10px;font-size:12.5px;line-height:1.6;">
+      <div>
+        <b style="color:#6ee7b7;">🟢 全天共同空檔（{{ free_info.all_day|length }} 天）：</b>
+        {% if free_info.all_day %}
+          <span style="color:#d1fae5;">{{ free_info.all_day[:10] | map('replace', month + '-', month[-2:] + '/') | join('、') }}{% if free_info.all_day|length > 10 %}…{% endif %}</span>
+        {% else %}
+          <span class="muted">本月每天都有人排行程</span>
+        {% endif %}
+      </div>
+      <div style="margin-top:4px;">
+        <b style="color:#7dd3fc;">🌞 僅白天有空（{{ free_info.daytime|length }} 天）：</b>
+        {% if free_info.daytime %}
+          <span style="color:#bae6fd;">{{ free_info.daytime[:10] | map('replace', month + '-', month[-2:] + '/') | join('、') }}</span>
+        {% else %}
+          <span class="muted">無（或皆屬全天有空）</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;">
+      <span class="ev-chip ev-Sandy">👑 媽媽</span>
+      <span class="ev-chip ev-迎昕">👩 迎昕</span>
+      <span class="ev-chip ev-力宇">🧑 力宇</span>
+      <span style="color:#6ee7b7;">□ 綠框＝全天都有空</span>
+      <span style="color:#7dd3fc;">□ 藍框＝白天有空</span>
+    </div>
+
+    <!-- 七欄月曆 -->
+    <div class="cal-grid">
+      {% for w in ['日','一','二','三','四','五','六'] %}
+      <div class="cal-hdr">{{ w }}</div>
+      {% endfor %}
+      {% for cell in cal_cells %}
+        {% if cell is none %}
+          <div></div>
+        {% else %}
+          <div class="cal-cell {% if cell.is_all_free %}all-free{% elif cell.is_day_free %}day-free{% endif %}">
+            <div class="cal-day">
+              <span>{{ cell.day }}</span>
+              {% if cell.is_all_free %}<span style="color:#6ee7b7;font-size:9px;">空</span>{% elif cell.is_day_free %}<span style="color:#7dd3fc;font-size:9px;">日</span>{% endif %}
+            </div>
+            {% for ev in cell.events[:3] %}
+            <div class="ev-chip ev-{{ ev.member }}" title="{{ ev.member }} {{ ev.start }}-{{ ev.end }} {{ ev.title }}">
+              {% if ev.member=='Sandy' %}媽{% elif ev.member=='迎昕' %}迎{% else %}力{% endif %}:{{ ev.title }}
+            </div>
+            {% endfor %}
+            {% if cell.events|length > 3 %}
+            <div style="font-size:9px;color:#94a3b8;">+{{ cell.events|length - 3 }}筆</div>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- 新增行程（手動 ＋ AI 拍班表可先修改） -->
+  <div class="card">
+    <div class="sec-title">➕ 標記我的行程／班表／有空時間</div>
+    <div class="tab-row">
+      <button type="button" id="tabManBtn" class="tab-btn active" onclick="switchCalTab('manual')">✏️ 手動新增</button>
+      <button type="button" id="tabAiBtn" class="tab-btn" onclick="switchCalTab('ai')">🤖 AI 拍班表（可先修改）</button>
+    </div>
+
+    <div id="calManualBox">
+      <div class="sub-grid" style="margin-top:0;">
+        <div>
+          <label class="fld-label" style="margin-top:0;">日期</label>
+          <input type="date" id="cDate">
+        </div>
+        <div>
+          <label class="fld-label" style="margin-top:0;">類型</label>
+          <select id="cCat">
+            {% for cat in cal_categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="sub-grid">
+        <div>
+          <label class="fld-label">開始時間</label>
+          <input type="time" id="cStart" value="18:00">
+        </div>
+        <div>
+          <label class="fld-label">結束時間</label>
+          <input type="time" id="cEnd" value="22:00">
+        </div>
+      </div>
+      <label class="fld-label">標題說明（不想寫太細可直接點「🔒 私人行程」）</label>
+      <input type="text" id="cTitle" placeholder="例：餐廳打工、值班、打球、🔒 私人行程...">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="quickCal('聚餐／私人','🔒 私人行程')">🔒 私人行程</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="quickCal('回家／回南部','🏠 回南部／回家')">🏠 回家／回南部</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="quickCal('放假／有空','🟢 放假有空')">🟢 放假有空</button>
+      </div>
+      <button type="button" class="btn btn-mint" style="margin-top:12px;" onclick="addManualEvent()">💾 寫入家庭共同行事曆</button>
+    </div>
+
+    <div id="calAiBox" style="display:none;">
+      <div class="muted" style="margin-bottom:8px;">
+        上傳班表或行事曆截圖後，AI 會先列出辨識結果；<b>妳可以自由修改錯的日期、時段或刪除／補加</b>，按「確認寫入」才會真正放進月曆！
+      </div>
+      <input type="file" id="calAiFile" accept="image/*" style="border-style:dashed;border-color:rgba(167,139,250,0.6);">
+      <button type="button" id="calAiBtn" class="btn" style="margin-top:10px;background:linear-gradient(135deg,#8b5cf6,#6d28d9);color:#fff;" onclick="parseScheduleAi()">🤖 開始 AI 辨識班表截圖</button>
+      <div id="calAiStatus" class="muted" style="margin-top:8px;color:#fde68a;font-weight:700;"></div>
+      <div id="calAiPreview" style="display:none;margin-top:10px;">
+        <div id="calAiRows"></div>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="addBlankPreviewRow()">➕ 補加一筆</button>
+          <button type="button" class="btn btn-mint" style="flex:1;" onclick="commitScheduleAi()">✅ 確認無誤，寫入行事曆</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 當月行程列表（可刪除自己的紀錄） -->
+  {% if month_events %}
+  <details class="card" style="cursor:pointer;">
+    <summary style="font-weight:800;font-size:14px;color:#fde68a;outline:none;">📋 查看 {{ month }} 全部行程明細（共 {{ month_events|length }} 筆・可刪除）</summary>
+    <div style="margin-top:10px;">
+      {% for ev in month_events %}
+      <div class="row-item">
+        <div>
+          <div style="font-weight:800;font-size:13.5px;">{{ ev.date }}（{{ ev.start }}–{{ ev.end }}）｜{{ ev.member }}</div>
+          <div class="muted">{{ ev.category }}・{{ ev.title }}</div>
+        </div>
+        {% if role == 'Sandy' or ev.member == role %}
+        <button type="button" class="btn btn-ghost btn-sm" style="width:auto;padding:4px 9px;" onclick="delEvent('{{ ev.id }}')">🗑️</button>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+
+  <!-- 二、共同小目標提案板（不分攤金額・表態＋媽媽拍板） -->
+  <div class="card" style="border-color:rgba(167,139,250,0.45);">
+    <div class="sec-title" style="color:#ddd6fe;">🎯 共同小目標提案板（旅遊／聚餐一起討論・不分攤金額）</div>
+    <div class="muted" style="margin-bottom:10px;">
+      不管是 2027 過年全家出國旅遊，還是週末一起去吃頓好吃的，歡迎隨時提案！<b>只列預估總金額供參考，不會算每人分攤，也不動用任何人的投資金庫。</b>
+    </div>
+    {% if goals %}
+      {% for g in goals %}
+      <div style="background:rgba(15,23,42,0.7);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div>
+            <span class="badge" style="font-size:10px;padding:2px 7px;">{{ g.kind }}</span>
+            <div style="font-weight:900;font-size:15.5px;color:#fff;margin-top:4px;">{{ g.title }}</div>
+            <div class="muted">提案人：{{ g.proposer }}{% if g.target_date %}｜預計日期：{{ g.target_date }}{% endif %}{% if g.budget > 0 %}｜預估總金額：NT$ {{ "{:,}".format(g.budget) }}{% endif %}</div>
+          </div>
+          <span class="badge badge-sky" style="flex-shrink:0;">{{ g.status }}</span>
+        </div>
+
+        {% if g.conflicts %}
+        <div style="margin-top:8px;background:rgba(244,63,94,0.16);border:1px solid rgba(251,113,133,0.45);border-radius:8px;padding:6px 10px;font-size:12px;color:#fecdd3;">
+          ⚠️ <b>行程撞期提醒：</b>
+          {% for c in g.conflicts %}{{ c.member }} {{ c.start }}-{{ c.end }}（{{ c.title }}）{% if not loop.last %}；{% endif %}{% endfor %}
+        </div>
+        {% endif %}
+
+        {% if g.plan %}
+        <div style="margin-top:8px;font-size:13px;color:#e2e8f0;line-height:1.6;white-space:pre-line;">{{ g.plan }}</div>
+        {% endif %}
+        {% if g.pic_id %}
+        <div style="margin-top:8px;">
+          <a href="/family/api/cert_img/{{ g.pic_id }}" target="_blank">
+            <img src="/family/api/cert_img/{{ g.pic_id }}" alt="行程附件" style="max-width:100%;max-height:180px;border-radius:10px;border:1px solid rgba(251,191,36,0.35);">
+          </a>
+        </div>
+        {% endif %}
+        {% if g.mom_note %}
+        <div style="margin-top:8px;background:rgba(245,158,11,0.14);border-left:3px solid #fbbf24;border-radius:6px;padding:6px 10px;font-size:12.5px;color:#fef3c7;">
+          👑 <b>媽媽拍板備註：</b>{{ g.mom_note }}
+        </div>
+        {% endif %}
+
+        <!-- 三人表態狀態 + 按鈕 -->
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <div style="font-size:12px;color:#cbd5e1;">
+            {% for m_name in ['Sandy','迎昕','力宇'] %}
+              <span style="margin-right:8px;">{{ m_name }}：{{ g.reacts.get(m_name, '⏳') }}</span>
+            {% endfor %}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-mint btn-sm" style="width:auto;" onclick="reactGoal('{{ g.id }}','👍')">👍 想去</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="width:auto;" onclick="reactGoal('{{ g.id }}','🤔')">🤔 再想想</button>
+          </div>
+        </div>
+
+        <!-- 留言區 -->
+        {% if g.comments %}
+        <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;">
+          {% for cm in g.comments %}
+          <div style="margin-bottom:3px;"><b style="color:#fde68a;">{{ cm.member }}：</b><span style="color:#e2e8f0;">{{ cm.text }}</span> <span class="muted">({{ cm.ts }})</span></div>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <input type="text" id="cmt_{{ g.id }}" placeholder="留句想法（如：幾號我比較有空、想吃什麼...）" style="padding:7px 10px;font-size:12.5px;">
+          <button type="button" class="btn btn-ghost btn-sm" style="width:auto;flex-shrink:0;" onclick="commentGoal('{{ g.id }}')">💬 送出</button>
+        </div>
+
+        {% if role == 'Sandy' %}
+        <div style="display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed rgba(251,191,36,0.3);flex-wrap:wrap;">
+          <input type="text" id="mnote_{{ g.id }}" placeholder="媽媽拍板一句話..." style="flex:1;min-width:140px;padding:7px 10px;font-size:12px;">
+          <button type="button" class="btn btn-sm" style="width:auto;" onclick="setGoalStatus('{{ g.id }}','✅ 全家通過')">✅ 媽媽拍板通過</button>
+          <button type="button" class="btn btn-ghost btn-sm" style="width:auto;" onclick="setGoalStatus('{{ g.id }}','🎉 已完成')">🎉 已完成</button>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="muted">目前還沒有提案，快在下方新增第一個共同小目標吧！</div>
+    {% endif %}
+  </div>
+
+  <!-- 新增共同小目標 -->
+  <div class="card">
+    <div class="sec-title">💡 提出新的共同小目標</div>
+    <label class="fld-label">提案類型</label>
+    <select id="gKind" onchange="onGoalKindChange()">
+      <option value="旅遊大事">✈️ 旅遊大事（出國／家族旅行）</option>
+      <option value="吃頓好吃的">🍽️ 吃頓好吃的（快速提案）</option>
+    </select>
+    <label class="fld-label">目標標題</label>
+    <input type="text" id="gTitle" placeholder="例：2027 過年沖繩家族旅遊、週末去吃燒肉">
+    <div class="sub-grid">
+      <div>
+        <label class="fld-label">預計日期（選填）</label>
+        <input type="date" id="gDate">
+      </div>
+      <div>
+        <label class="fld-label">預估總金額（選填，不分攤）</label>
+        <input type="number" id="gBudget" placeholder="0" min="0">
+      </div>
+    </div>
+    <div id="gBigBox">
+      <label class="fld-label">計畫說明（目的地、天數、想法）</label>
+      <textarea id="gPlan" rows="3" placeholder="例：初二～初六五天四夜，想找有海景的飯店，大家看看哪幾天放假..."></textarea>
+      <div style="margin-top:8px;padding:10px;border-radius:10px;border:1px dashed rgba(167,139,250,0.55);background:rgba(124,58,237,0.10);">
+        <div style="font-size:12px;font-weight:700;color:#ddd6fe;margin-bottom:6px;">🤖 AI 幫忙整理行程（可上傳旅遊截圖，自動填入標題／預算／摘要）</div>
+        <input type="file" id="gAiFile" accept="image/*">
+        <button type="button" id="gAiBtn" class="btn btn-ghost btn-sm" style="margin-top:6px;" onclick="parseGoalAi()">✨ 用 AI 整理截圖或計畫文字</button>
+      </div>
+    </div>
+    <input type="hidden" id="gPicId" value="">
+    <button type="button" class="btn" style="margin-top:14px;" onclick="submitGoal()">🚀 送出提案並通知全家人</button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+const CUR_ROLE = '{{ role }}';
+const CUR_MONTH = '{{ month }}';
+document.getElementById('cDate').value = new Date(new Date().getTime() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+
+function showToast(m) {
+  const t = document.getElementById('toast');
+  t.textContent = m; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 2800);
+}
+function switchCalTab(tab) {
+  document.getElementById('calManualBox').style.display = tab === 'manual' ? 'block' : 'none';
+  document.getElementById('calAiBox').style.display = tab === 'ai' ? 'block' : 'none';
+  document.getElementById('tabManBtn').classList.toggle('active', tab === 'manual');
+  document.getElementById('tabAiBtn').classList.toggle('active', tab === 'ai');
+}
+function quickCal(cat, title) {
+  document.getElementById('cCat').value = cat;
+  document.getElementById('cTitle').value = title;
+}
+async function addManualEvent() {
+  const item = {
+    date: document.getElementById('cDate').value,
+    start: document.getElementById('cStart').value || '09:00',
+    end: document.getElementById('cEnd').value || '18:00',
+    category: document.getElementById('cCat').value,
+    title: document.getElementById('cTitle').value.trim() || document.getElementById('cCat').value,
+  };
+  if (!item.date) { alert('請選擇日期'); return; }
+  const r = await fetch('/family/api/calendar_batch_add', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({member: CUR_ROLE, items: [item]})
+  });
+  const d = await r.json();
+  if (d.ok) { showToast('✅ 已寫入共同行事曆！'); setTimeout(() => location.reload(), 800); }
+  else alert(d.error || '寫入失敗');
+}
+
+let _calAiItems = [];
+const CAL_CATS = {{ cal_categories | tojson }};
+function renderCalPreview() {
+  const box = document.getElementById('calAiRows');
+  box.innerHTML = _calAiItems.map((it, i) => `
+    <div class="pv-row">
+      <div style="display:flex;gap:6px;margin-bottom:5px;align-items:center;">
+        <input type="date" value="${it.date}" onchange="_calAiItems[${i}].date=this.value" style="padding:6px;font-size:12px;">
+        <button type="button" class="btn btn-ghost btn-sm" style="width:auto;padding:5px 9px;" onclick="_calAiItems.splice(${i},1);renderCalPreview()">🗑️</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:5px;">
+        <input type="time" value="${it.start}" onchange="_calAiItems[${i}].start=this.value" style="padding:6px;font-size:12px;">
+        <input type="time" value="${it.end}" onchange="_calAiItems[${i}].end=this.value" style="padding:6px;font-size:12px;">
+      </div>
+      <div style="display:flex;gap:6px;">
+        <select onchange="_calAiItems[${i}].category=this.value" style="padding:6px;font-size:12px;width:45%;">
+          ${CAL_CATS.map(c => `<option value="${c}" ${c===it.category?'selected':''}>${c}</option>`).join('')}
+        </select>
+        <input type="text" value="${(it.title||'').replace(/"/g,'&quot;')}" onchange="_calAiItems[${i}].title=this.value" placeholder="說明" style="padding:6px;font-size:12px;">
+      </div>
+    </div>
+  `).join('');
+}
+function addBlankPreviewRow() {
+  _calAiItems.push({date: document.getElementById('cDate').value || (CUR_MONTH + '-01'), start:'09:00', end:'18:00', category:'打工／值班', title:''});
+  renderCalPreview();
+}
+async function parseScheduleAi() {
+  const f = document.getElementById('calAiFile');
+  if (!f.files || !f.files.length) { alert('請先選擇班表或行事曆截圖'); return; }
+  const btn = document.getElementById('calAiBtn');
+  btn.disabled = true; btn.textContent = '⏳ AI 判讀班表中...';
+  const fd = new FormData();
+  fd.append('image', f.files[0]);
+  fd.append('month', CUR_MONTH);
+  try {
+    const r = await fetch('/family/api/calendar_vision', {method:'POST', body: fd});
+    const d = await r.json();
+    if (d.ok && d.items && d.items.length) {
+      _calAiItems = d.items;
+      renderCalPreview();
+      document.getElementById('calAiStatus').textContent = `✅ 辨識到 ${d.items.length} 筆！請檢查以下日期與時段，若有誤差可直接修改後再寫入：`;
+      document.getElementById('calAiPreview').style.display = 'block';
+    } else {
+      document.getElementById('calAiStatus').textContent = '⚠️ ' + (d.error || '未能辨識出班表，請改用手動新增');
+    }
+  } catch (e) {
+    document.getElementById('calAiStatus').textContent = '⚠️ 網路異常，請稍後再試';
+  }
+  btn.disabled = false; btn.textContent = '🤖 開始 AI 辨識班表截圖';
+}
+async function commitScheduleAi() {
+  if (!_calAiItems.length) { alert('目前沒有可寫入的項目'); return; }
+  const r = await fetch('/family/api/calendar_batch_add', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({member: CUR_ROLE, items: _calAiItems})
+  });
+  const d = await r.json();
+  if (d.ok) { showToast(`🎉 已寫入 ${d.added} 筆行程！`); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '寫入失敗');
+}
+async function delEvent(id) {
+  if (!confirm('確定要刪除這筆行程嗎？')) return;
+  const r = await fetch('/family/api/calendar_delete', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id, role: CUR_ROLE})
+  });
+  const d = await r.json();
+  if (d.ok) { showToast('🗑️ 已刪除'); setTimeout(() => location.reload(), 700); }
+  else alert(d.error || '刪除失敗');
+}
+
+function onGoalKindChange() {
+  const k = document.getElementById('gKind').value;
+  document.getElementById('gBigBox').style.display = k === '旅遊大事' ? 'block' : 'none';
+}
+async function parseGoalAi() {
+  const f = document.getElementById('gAiFile');
+  const planTxt = document.getElementById('gPlan').value.trim();
+  if ((!f.files || !f.files.length) && !planTxt) { alert('請先選擇行程截圖或在上方貼上計畫文字'); return; }
+  const btn = document.getElementById('gAiBtn');
+  btn.disabled = true; btn.textContent = '⏳ AI 整理中...';
+  const fd = new FormData();
+  if (f.files && f.files.length) fd.append('image', f.files[0]);
+  fd.append('text_hint', planTxt);
+  try {
+    const r = await fetch('/family/api/goal_vision', {method:'POST', body: fd});
+    const d = await r.json();
+    if (d.pic_id) document.getElementById('gPicId').value = d.pic_id;
+    if (d.ok) {
+      if (d.title) document.getElementById('gTitle').value = d.title;
+      if (d.target_date) document.getElementById('gDate').value = d.target_date;
+      if (d.budget) document.getElementById('gBudget').value = d.budget;
+      if (d.plan) document.getElementById('gPlan').value = d.plan;
+      showToast('✨ AI 已幫忙整理好提案欄位！');
+    } else {
+      alert(d.error || 'AI 整理失敗，可手動填寫');
+    }
+  } catch (e) { alert('連線異常'); }
+  btn.disabled = false; btn.textContent = '✨ 用 AI 整理截圖或計畫文字';
+}
+async function submitGoal() {
+  const title = document.getElementById('gTitle').value.trim();
+  if (!title) { alert('請填寫目標標題喔！'); return; }
+  const r = await fetch('/family/api/goal_add', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      kind: document.getElementById('gKind').value,
+      title,
+      proposer: CUR_ROLE,
+      target_date: document.getElementById('gDate').value,
+      budget: parseInt(document.getElementById('gBudget').value, 10) || 0,
+      plan: document.getElementById('gPlan').value.trim(),
+      pic_id: document.getElementById('gPicId').value.trim(),
+    })
+  });
+  const d = await r.json();
+  if (d.ok) { showToast('🎉 已送出提案並通知全家人！'); setTimeout(() => location.reload(), 1000); }
+  else alert(d.error || '送出失敗');
+}
+async function reactGoal(id, reaction) {
+  const r = await fetch('/family/api/goal_react', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id, member: CUR_ROLE, reaction})
+  });
+  const d = await r.json();
+  if (d.ok) location.reload(); else alert(d.error || '操作失敗');
+}
+async function commentGoal(id) {
+  const inp = document.getElementById('cmt_' + id);
+  const text = (inp.value || '').trim();
+  if (!text) return;
+  const r = await fetch('/family/api/goal_comment', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id, member: CUR_ROLE, text})
+  });
+  const d = await r.json();
+  if (d.ok) location.reload(); else alert(d.error || '留言失敗');
+}
+async function setGoalStatus(id, status) {
+  const mom_note = (document.getElementById('mnote_' + id)?.value || '').trim();
+  const r = await fetch('/family/api/goal_status', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({id, role: CUR_ROLE, status, mom_note})
+  });
+  const d = await r.json();
+  if (d.ok) { showToast('✅ 已更新並通知全家人！'); setTimeout(() => location.reload(), 900); }
+  else alert(d.error || '更新失敗');
 }
 </script>
 </body>

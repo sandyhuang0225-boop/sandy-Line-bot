@@ -28,8 +28,9 @@ import stock_vision
 
 from .templates import (
     VAULT_HTML, CALCULATOR_HTML, LEARNING_HTML,
-    HOME_LEDGER_HTML, CHARTER_HTML, MOM_SECRET_HTML, SIGN_CONTRACT_HTML
+    HOME_LEDGER_HTML, CHARTER_HTML, MOM_SECRET_HTML, SIGN_CONTRACT_HTML, GOALS_HTML
 )
+from . import goals_calendar as gc_mod
 
 TW_TZ = timezone(timedelta(hours=8))
 logger = logging.getLogger("family_home")
@@ -820,7 +821,7 @@ def load_learning():
         for idx, r in enumerate(ws.get_all_values()[1:], start=2):
             if len(r) < 5 or not r[0].strip():
                 continue
-            r = r + [""] * (9 - len(r))
+            r = r + [""] * (11 - len(r))
             items.append({
                 "row": idx,
                 "id": r[0].strip(),
@@ -832,10 +833,129 @@ def load_learning():
                 "status": r[6].strip(),
                 "approved_amt": parse_int(r[7], 0),
                 "note": r[8].strip(),
+                "pic_id": r[9].strip(),
+                "encouragement": r[10].strip(),
             })
     except Exception as e:
         logger.error(f"[Family] load_learning error: {e}")
     return items
+
+
+_IMG_WS_CACHE = None
+
+
+def _get_or_create_img_ws():
+    global _IMG_WS_CACHE
+    if _IMG_WS_CACHE is not None:
+        return _IMG_WS_CACHE
+    sh = get_sheet()
+    if not sh:
+        return None
+    title = "小宇宙_圖片暫存"
+    try:
+        _IMG_WS_CACHE = sh.worksheet(title)
+        return _IMG_WS_CACHE
+    except gspread.exceptions.WorksheetNotFound:
+        ws = sh.add_worksheet(title=title, rows=200, cols=3)
+        ws.update(range_name="A1:C1", values=[["圖片ID", "建立時間", "Base64內容"]], value_input_option="USER_ENTERED")
+        _IMG_WS_CACHE = ws
+        return ws
+
+
+def _compress_to_jpeg_b64(image_bytes):
+    from PIL import Image
+    import io
+    im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    for max_dim, q in ((640, 68), (520, 58), (420, 48)):
+        copy = im.copy()
+        copy.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        copy.save(buf, format="JPEG", quality=q, optimize=True)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        if len(b64) <= 46000:
+            return b64, buf.getvalue()
+    return b64, buf.getvalue()
+
+
+def save_cloud_image(image_bytes, prefix="CERT"):
+    ws = _get_or_create_img_ws()
+    if not ws:
+        return "", b""
+    b64, jpg_bytes = _compress_to_jpeg_b64(image_bytes)
+    pic_id = f"{prefix}-{tw_now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+    ws.append_row([pic_id, tw_now_str(), b64], value_input_option="RAW")
+    return pic_id, jpg_bytes
+
+
+def load_cloud_image(pic_id):
+    ws = _get_or_create_img_ws()
+    if not ws or not pic_id:
+        return None
+    try:
+        for r in ws.get_all_values()[1:]:
+            if r and r[0].strip() == pic_id and len(r) >= 3 and r[2].strip():
+                return base64.b64decode(r[2].strip())
+    except Exception as e:
+        logger.error(f"[Family] load_cloud_image error: {e}")
+    return None
+
+
+def analyze_learning_cert(image_bytes, cfg=None):
+    """使用 Gemini Vision 辨識證照、獎狀、成績單或進修課程照片"""
+    cfg = cfg or load_config()
+    if not GEMINI_API_KEY:
+        return {"ok": False, "error": "尚未設定 GEMINI_API_KEY"}
+    b64_img = base64.b64encode(image_bytes).decode("utf-8")
+    prompt = f"""
+你是台灣學習與證照辨識專家。請看這張證照、成績單、畢業證書或進修課程照片，辨識：
+1. title：證照／檢定／畢業／課程完整名稱（若有分數或級別請一併寫出，25字內，例如「多益 TOEIC 785 分」「丙級烘焙食品技術士」）
+2. category：只能從以下 4 選 1：
+   - 大學畢業或高階證照（大學畢業證書、碩士、高考、甲乙級證照、TOEIC 860+、日檢N1等高階）
+   - 中階證照或語檢（多益、全民英檢、日檢、丙級以上證照、金融證照等）
+   - 技能進修或初階證照（結業證書、研習證明、初階檢定、課程完課）
+   - 自主進修提案（其餘學習成果或筆記心得）
+3. summary：一句簡短的亮點說明（20字內）
+請只回傳純 JSON，不要任何額外文字：
+{{"title": "多益 TOEIC 785 分", "category": "中階證照或語檢", "summary": "英文聽讀能力表現優異"}}
+"""
+    body = {
+        "contents": [{"parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}},
+        ]}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"},
+    }
+    tier_amt = {
+        "大學畢業或高階證照": cfg["reward_high"],
+        "中階證照或語檢": cfg["reward_mid"],
+        "技能進修或初階證照": cfg["reward_low"],
+        "自主進修提案": 10000,
+    }
+    last_err = "辨識失敗"
+    for model in ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+            req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            txt = res["candidates"][0]["content"]["parts"][0]["text"]
+            txt = re.sub(r"```json\s*|\s*```", "", txt).strip()
+            d = json.loads(txt)
+            cat = str(d.get("category", "")).strip()
+            if cat not in tier_amt:
+                cat = "中階證照或語檢"
+            title = (str(d.get("title", "")).strip() or "學習成果證照")[:40]
+            return {
+                "ok": True,
+                "title": title,
+                "category": cat,
+                "suggest_amt": tier_amt[cat],
+                "summary": str(d.get("summary", "")).strip()[:40],
+            }
+        except Exception as e:
+            last_err = str(e)
+            continue
+    return {"ok": False, "error": last_err}
 
 
 # ==================== 家庭透明帳本：記帳核心（拍照 / 一行字 / 網頁手填 共用）====================
@@ -1129,7 +1249,7 @@ def analyze_family_receipt(image_bytes, mime_type="image/jpeg"):
 
 
 # ==================== LINE Flex 卡片建構 ====================
-def make_card(alt_text, header_title, header_bg, body_rows, buttons):
+def make_card(alt_text, header_title, header_bg, body_rows, buttons, hero_url=None):
     body_contents = []
     for label, val, color in body_rows:
         if label == "---":
@@ -1175,6 +1295,14 @@ def make_card(alt_text, header_title, header_bg, body_rows, buttons):
         "body": {"type": "box", "layout": "vertical", "paddingAll": "16px", "contents": body_contents},
         "footer": {"type": "box", "layout": "vertical", "paddingAll": "12px", "contents": footer_contents}
     }
+    if hero_url:
+        bubble["hero"] = {
+            "type": "image",
+            "url": hero_url,
+            "size": "full",
+            "aspectRatio": "16:9",
+            "aspectMode": "cover",
+        }
     return FlexSendMessage(alt_text=alt_text, contents=bubble)
 
 
@@ -1313,6 +1441,33 @@ def build_home_ledger_card(role):
     )
 
 
+def build_goals_card(role):
+    sh = get_sheet()
+    m = tw_month()
+    events = gc_mod.load_calendar_events(sh, m)
+    free_info = gc_mod.compute_free_days(events, m)
+    goals = gc_mod.load_goals(sh, parse_int)
+    all_cnt = len(free_info["all_day"])
+    day_cnt = len(free_info["daytime"])
+    free_preview = "、".join(d[5:] for d in free_info["all_day"][:4]) if all_cnt else "尚未標記空檔"
+    latest_goal = f"{goals[0]['title']}（{goals[0]['status']}）" if goals else "尚無提案，快來提一個吧！"
+    return make_card(
+        "家庭共同行事曆及小目標提案",
+        "📅 共同行事曆及小目標提案",
+        "#312E81",
+        [
+            ("🟢 本月全天共同空檔", f"{all_cnt} 天" + (f"（{free_preview}…）" if all_cnt else ""), "#059669"),
+            ("🌞 僅白天共同空檔", f"{day_cnt} 天（晚上有人有班）", "#0284C7"),
+            ("🎯 最新共同小目標", latest_goal, "#D97706"),
+            ("---", "", ""),
+            ("", "迎昕班表／力宇值班／私人行程皆可公開標記，AI 拍班表辨識後還能先修改再寫入；揪出國、吃美食提案一起討論不給壓力 💛", "#475569"),
+        ],
+        [
+            {"type": "uri", "label": "📅 開啟共同行事曆及提案板", "uri": f"{BASE_URL}/family/goals?month={m}&role={urllib.parse.quote(role or '迎昕')}", "color": "#4F46E5"},
+        ]
+    )
+
+
 def build_report_card(role):
     btns = [
         {"type": "message", "label": "💸 我已轉帳本月家用（一鍵打卡）", "text": "我已轉帳本月家用", "color": "#059669"},
@@ -1371,6 +1526,21 @@ def notify_member(member_name, text_or_flex):
             sent_cnt += 1
         except Exception as e:
             logger.error(f"[Family] notify_member failed ({member_name}): {e}")
+    return sent_cnt
+
+
+def notify_all_family(text_or_flex, exclude_roles=None):
+    """將公開分享喜悅的卡片推送給一家三口（Sandy、迎昕、力宇）"""
+    msg_obj = text_or_flex if isinstance(text_or_flex, (TextSendMessage, FlexSendMessage)) else TextSendMessage(text=str(text_or_flex))
+    excl = set(exclude_roles or [])
+    sent_cnt = 0
+    for uid, role in load_bindings().items():
+        if role in ("Sandy", "迎昕", "力宇") and role not in excl:
+            try:
+                line_bot_api.push_message(uid, msg_obj)
+                sent_cnt += 1
+            except Exception as e:
+                logger.error(f"[Family] notify_all_family failed ({role}): {e}")
     return sent_cnt
 
 
@@ -1626,6 +1796,10 @@ def on_text(event):
 
     if any(k in txt for k in ("家庭透明帳本", "養家帳本", "汐止帳本", "家計", "透明帳本")):
         line_bot_api.reply_message(event.reply_token, build_home_ledger_card(role))
+        return
+
+    if any(k in txt for k in ("共同行事曆", "共同小目標", "行事曆", "小目標", "提案")):
+        line_bot_api.reply_message(event.reply_token, build_goals_card(role))
         return
 
     if any(k in txt for k in ("家用回報", "回報與拍帳單", "回報", "拍帳單", "拍發票")):
@@ -2212,22 +2386,85 @@ def page_mom_secret():
 
 
 # ==================== JSON APIs ====================
+@family_bp.route("/api/cert_img/<pic_id>", methods=["GET"])
+def api_cert_img(pic_id):
+    data = load_cloud_image(pic_id)
+    if not data:
+        abort(404)
+    from flask import Response
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@family_bp.route("/api/learning_vision", methods=["POST"])
+def api_learning_vision():
+    f_img = request.files.get("image")
+    if not f_img:
+        return jsonify({"ok": False, "error": "請選擇或拍攝證照照片"}), 400
+    raw = f_img.read()
+    if not raw:
+        return jsonify({"ok": False, "error": "圖片內容為空"}), 400
+    pic_id, _ = save_cloud_image(raw, prefix="CERT")
+    img_url = f"{BASE_URL}/family/api/cert_img/{pic_id}" if pic_id else ""
+    res = analyze_learning_cert(raw)
+    if not res.get("ok"):
+        return jsonify({"ok": True, "pic_id": pic_id, "img_url": img_url, "ai_ok": False, "error": res.get("error", "AI 辨識失敗，請手動填寫名稱")})
+    return jsonify({
+        "ok": True,
+        "ai_ok": True,
+        "pic_id": pic_id,
+        "img_url": img_url,
+        "title": res["title"],
+        "category": res["category"],
+        "suggest_amt": res["suggest_amt"],
+        "summary": res.get("summary", ""),
+    })
+
+
 @family_bp.route("/api/learning_apply", methods=["POST"])
 def api_learning_apply():
     d = request.get_json(silent=True) or {}
     member = str(d.get("member", "迎昕")).strip()
+    if member not in ("迎昕", "力宇"):
+        member = "迎昕"
     category = str(d.get("category", "證照進修")).strip()
     title = str(d.get("title", "")).strip()
     amt = parse_int(d.get("amount", 0), 0)
+    pic_id = str(d.get("pic_id", "")).strip()
     if not title:
         return jsonify({"ok": False, "error": "請填寫項目名稱"}), 400
     ws = get_ws("小宇宙_學習獎勵紀錄")
     if not ws:
         return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    if ws.col_count < 11:
+        ws.resize(cols=11)
+    hdr = ws.row_values(1)
+    if len(hdr) < 11 or not hdr[9].strip():
+        ws.update(range_name="J1:K1", values=[["證照圖片ID", "媽媽鼓勵的話"]], value_input_option="USER_ENTERED")
     req_id = f"LRN-{tw_now().strftime('%m%d%H%M%S')}"
-    ws.append_row([req_id, tw_today(), member, category, title, amt, "待審核", 0, "孩子線上申請"], value_input_option="USER_ENTERED")
+    ws.append_row([req_id, tw_today(), member, category, title, amt, "待審核", 0, "孩子線上申請", pic_id, ""], value_input_option="USER_ENTERED")
+
+    hero_url = f"{BASE_URL}/family/api/cert_img/{pic_id}" if pic_id else None
+    # 公開分享喜悅給全家人（媽媽、迎昕、力宇）
+    notify_all_family(make_card(
+        f"{member}分享學習成果：{title}",
+        f"📸 {member}分享了新的學習成果！",
+        "#7C2D12",
+        [
+            ("🌟 主角", member, "#0F172A"),
+            ("🏷️ 類別", category, "#334155"),
+            ("🏆 項目", title, "#D97706"),
+            ("💰 參考獎勵", f"NT$ {amt:,}", "#059669"),
+            ("", "大家一起在榮譽牆為他／她喝采！👏", "#64748B"),
+        ],
+        [
+            {"type": "uri", "label": "🏆 查看公開學習榮譽牆", "uri": f"{BASE_URL}/family/learning?role={urllib.parse.quote(member)}", "color": "#D97706"}
+        ],
+        hero_url=hero_url,
+    ), exclude_roles=["Sandy"])
+
+    # 給媽媽的卡片附帶一鍵前往審核與寫鼓勵的話
     notify_mom(make_card(
-        f"{member}申請學習獎勵",
+        f"{member}申請學習獎勵：{title}",
         f"🏆 {member}提出學習獎勵申請",
         "#7C2D12",
         [
@@ -2235,10 +2472,13 @@ def api_learning_apply():
             ("類別", category, "#334155"),
             ("項目", title, "#D97706"),
             ("參考金額", f"NT$ {amt:,}", "#059669"),
+            ("", "已同步分享至全家榮譽牆；請前往核定金額並寫下給孩子的鼓勵話語 💌", "#64748B"),
         ],
         [
-            {"type": "uri", "label": "✅ 前往媽媽總控台審核發放", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#059669"}
-        ]
+            {"type": "uri", "label": "✅ 前往審核並寫鼓勵的話", "uri": f"{BASE_URL}/family/mom_secret?key={ADMIN_KEY}", "color": "#059669"},
+            {"type": "uri", "label": "🏆 查看公開榮譽牆", "uri": f"{BASE_URL}/family/learning?role=Sandy", "color": "#D97706"},
+        ],
+        hero_url=hero_url,
     ))
     return jsonify({"ok": True, "id": req_id})
 
@@ -2496,20 +2736,63 @@ def api_mom_approve_learning():
     d = request.get_json(silent=True) or {}
     req_id = str(d.get("id", "")).strip()
     amt = parse_int(d.get("amount", 0), 0)
+    encouragement = str(d.get("encouragement", "")).strip() or "謝謝你一直這麼努力學習，媽媽超以你為榮！繼續加油 🏆"
     ws = get_ws("小宇宙_學習獎勵紀錄")
     if not ws:
         return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    if ws.col_count < 11:
+        ws.resize(cols=11)
     rows = ws.get_all_values()
     for idx, r in enumerate(rows[1:], start=2):
         if r and r[0].strip() == req_id:
+            r = r + [""] * (11 - len(r))
             member = r[2].strip()
             title = r[4].strip()
-            ws.update(values=[["已核發", amt, f"媽媽 Sandy 於 {tw_today()} 核准發放 🎉"]], range_name=f"G{idx}:I{idx}", value_input_option="USER_ENTERED")
-            notify_member(
-                member,
-                f"🎉 恭喜 {member}！媽媽 Sandy 已核准你的學習獎勵「{title}」，核發獎金 NT$ {amt:,}！持續學習最棒了 🏆"
+            pic_id = r[9].strip()
+
+            # 1. 連動加計該孩子《小宇宙_子女金庫與持股》的證券交割戶現金餘額
+            new_cash = 0
+            cash_linked = False
+            if amt > 0:
+                ws_h = get_ws("小宇宙_子女金庫與持股")
+                if ws_h:
+                    for h_idx, hr in enumerate(ws_h.get_all_values()[1:], start=2):
+                        if len(hr) >= 5 and hr[0].strip() == member and (hr[2].strip() == "CASH" or "現金" in hr[3].strip()):
+                            new_cash = parse_int(hr[4], 0) + amt
+                            ws_h.batch_update([
+                                {"range": f"E{h_idx}:F{h_idx}", "values": [[new_cash, new_cash]]},
+                                {"range": f"J{h_idx}", "values": [[f"實際交割戶餘額（含學習獎勵「{title}」+${amt:,} 入帳！）"]]},
+                            ], value_input_option="USER_ENTERED")
+                            cash_linked = True
+                            break
+
+            # 2. 更新《小宇宙_學習獎勵紀錄》
+            ws.update(
+                values=[["已核發", amt, f"媽媽 Sandy 於 {tw_today()} 核准發放 🎉", pic_id, encouragement]],
+                range_name=f"G{idx}:K{idx}",
+                value_input_option="USER_ENTERED",
             )
-            return jsonify({"ok": True})
+
+            # 3. 推播全家三人同賀卡片（含證照圖＋核定金額＋媽媽的話）
+            hero_url = f"{BASE_URL}/family/api/cert_img/{pic_id}" if pic_id else None
+            cheer_card = make_card(
+                f"🎉 恭喜 {member} 獲得學習獎勵 NT$ {amt:,}！",
+                f"🏆 全家同賀・{member} 學習獎勵核發！",
+                "#7C2D12",
+                [
+                    ("🌟 獲獎成員", member, "#0F172A"),
+                    ("📜 學習項目", title, "#D97706"),
+                    ("💰 核發獎金", f"NT$ {amt:,}（已入投資戶現金）" if cash_linked else f"NT$ {amt:,}", "#059669"),
+                    ("---", "", ""),
+                    ("", f"💌 媽媽 Sandy 的鼓勵：\n「{encouragement}」", "#7C2D12"),
+                ],
+                [
+                    {"type": "uri", "label": "🏆 查看公開學習榮譽牆", "uri": f"{BASE_URL}/family/learning?role={urllib.parse.quote(member)}", "color": "#D97706"},
+                ],
+                hero_url=hero_url,
+            )
+            sent_cnt = notify_all_family(cheer_card)
+            return jsonify({"ok": True, "member": member, "amount": amt, "new_cash": new_cash, "cash_linked": cash_linked, "sent_cnt": sent_cnt})
     return jsonify({"ok": False, "error": "找不到申請紀錄"}), 404
 
 
@@ -2610,3 +2893,287 @@ def api_family_sync_prices():
     """手動一鍵強制刷新《小宇宙_子女金庫與持股》所有上市＋上櫃即時現價"""
     res = _maybe_auto_sync_sheet_prices(force=True) or {"ok": False, "error": "同步失敗"}
     return jsonify(res), (200 if res.get("ok") else 500)
+
+
+# ==================== 第 5 格：共同行事曆及小目標提案板 ====================
+@family_bp.route("/goals", methods=["GET"])
+def page_goals():
+    cfg = load_config()
+    role = request.args.get("role", "迎昕")
+    if role not in ("Sandy", "迎昕", "力宇"):
+        role = "迎昕"
+    req_m = request.args.get("month", tw_month())
+    if not re.match(r"^\d{4}-\d{2}$", req_m):
+        req_m = tw_month()
+
+    import calendar as _cal
+    y, mo = map(int, req_m.split("-"))
+    first_wd, num_days = _cal.monthrange(y, mo)
+    # 週日起算偏移 (Sunday=0 .. Saturday=6)
+    lead_blanks = (first_wd + 1) % 7
+    sh = get_sheet()
+    all_events = gc_mod.load_calendar_events(sh)
+    month_events = [e for e in all_events if e["date"].startswith(req_m)]
+    ev_by_day = {}
+    for e in month_events:
+        ev_by_day.setdefault(e["date"], []).append(e)
+    free_info = gc_mod.compute_free_days(month_events, req_m)
+    all_free_set = set(free_info["all_day"])
+    day_free_set = set(free_info["daytime"])
+
+    cal_cells = [None] * lead_blanks
+    for d in range(1, num_days + 1):
+        ds = f"{req_m}-{d:02d}"
+        cal_cells.append({
+            "day": d,
+            "date": ds,
+            "events": ev_by_day.get(ds, []),
+            "is_all_free": ds in all_free_set,
+            "is_day_free": ds in day_free_set,
+        })
+
+    # 月份切換選項（當月前後各 3 個月 + 2027/01~03）
+    m_opts = set()
+    cur_y, cur_m = map(int, tw_month().split("-"))
+    for delta in range(-1, 6):
+        ny = cur_y + (cur_m - 1 + delta) // 12
+        nm = (cur_m - 1 + delta) % 12 + 1
+        m_opts.add(f"{ny}-{nm:02d}")
+    m_opts.add(req_m)
+    months = sorted(m_opts)
+
+    goals = gc_mod.load_goals(sh, parse_int)
+    # 為每個提案檢查目標日期是否與行事曆衝突
+    for g in goals:
+        td = g.get("target_date", "")
+        g["conflicts"] = ev_by_day.get(td, []) if td and td.startswith(req_m) else [e for e in all_events if td and e["date"] == td and e["category"] in gc_mod.BUSY_CATEGORIES]
+
+    return render_template_string(
+        GOALS_HTML,
+        brand=cfg["brand"],
+        role=role,
+        month=req_m,
+        months=months,
+        cal_cells=cal_cells,
+        month_events=month_events,
+        free_info=free_info,
+        cal_categories=gc_mod.CAL_CATEGORIES,
+        goals=goals,
+    )
+
+
+@family_bp.route("/api/calendar_vision", methods=["POST"])
+def api_calendar_vision():
+    f_img = request.files.get("image")
+    if not f_img:
+        return jsonify({"ok": False, "error": "請選擇班表或行事曆截圖"}), 400
+    raw = f_img.read()
+    default_ym = request.form.get("month", tw_month()).strip() or tw_month()
+    res = gc_mod.analyze_schedule_screenshot(raw, GEMINI_API_KEY, default_ym, mime_type=f_img.mimetype or "image/jpeg")
+    return jsonify(res), (200 if res.get("ok") else 400)
+
+
+@family_bp.route("/api/calendar_batch_add", methods=["POST"])
+def api_calendar_batch_add():
+    d = request.get_json(silent=True) or {}
+    member = str(d.get("member", "迎昕")).strip()
+    if member not in ("Sandy", "迎昕", "力宇"):
+        return jsonify({"ok": False, "error": "成員身分不正確"}), 400
+    items = d.get("items") or []
+    if not items:
+        return jsonify({"ok": False, "error": "沒有可寫入的行程"}), 400
+    ws = gc_mod.get_cal_ws(get_sheet())
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    rows_to_add = []
+    now_s = tw_now_str()
+    for it in items:
+        dt = str(it.get("date", "")).strip()
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", dt):
+            continue
+        start = str(it.get("start", "09:00")).strip()[:5] or "09:00"
+        end = str(it.get("end", "18:00")).strip()[:5] or "18:00"
+        cat = str(it.get("category", "打工／值班")).strip()
+        if cat not in gc_mod.CAL_CATEGORIES:
+            cat = "學校／其他"
+        title = (str(it.get("title", "")).strip() or cat)[:40]
+        ev_id = f"CAL-{tw_now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
+        rows_to_add.append([ev_id, dt, start, end, member, cat, title, now_s])
+    if not rows_to_add:
+        return jsonify({"ok": False, "error": "日期格式不正確（需 YYYY-MM-DD）"}), 400
+    ws.append_rows(rows_to_add, value_input_option="USER_ENTERED")
+    return jsonify({"ok": True, "added": len(rows_to_add)})
+
+
+@family_bp.route("/api/calendar_delete", methods=["POST"])
+def api_calendar_delete():
+    d = request.get_json(silent=True) or {}
+    ev_id = str(d.get("id", "")).strip()
+    role = str(d.get("role", "")).strip()
+    ws = gc_mod.get_cal_ws(get_sheet())
+    if not ws or not ev_id:
+        return jsonify({"ok": False, "error": "參數錯誤"}), 400
+    rows = ws.get_all_values()
+    for idx in range(len(rows), 1, -1):
+        r = rows[idx - 1]
+        if r and r[0].strip() == ev_id:
+            owner = r[4].strip() if len(r) > 4 else ""
+            if role and role != "Sandy" and owner and owner != role:
+                return jsonify({"ok": False, "error": f"只有 {owner} 本人或媽媽可以刪除這筆行程喔"}), 403
+            ws.delete_rows(idx)
+            return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "找不到該筆行程"}), 404
+
+
+@family_bp.route("/api/goal_vision", methods=["POST"])
+def api_goal_vision():
+    f_img = request.files.get("image")
+    text_hint = request.form.get("text_hint", "").strip()
+    raw = f_img.read() if f_img else b""
+    pic_id = ""
+    img_url = ""
+    if raw:
+        pic_id, _ = save_cloud_image(raw, prefix="GOAL")
+        img_url = f"{BASE_URL}/family/api/cert_img/{pic_id}" if pic_id else ""
+    res = gc_mod.analyze_goal_itinerary(raw, text_hint, GEMINI_API_KEY, mime_type=(f_img.mimetype if f_img else "image/jpeg"))
+    if not res.get("ok"):
+        return jsonify({"ok": False, "pic_id": pic_id, "img_url": img_url, "error": res.get("error", "AI 整理失敗")})
+    res["pic_id"] = pic_id
+    res["img_url"] = img_url
+    return jsonify(res)
+
+
+@family_bp.route("/api/goal_add", methods=["POST"])
+def api_goal_add():
+    d = request.get_json(silent=True) or {}
+    kind = str(d.get("kind", "旅遊大事")).strip()
+    title = str(d.get("title", "")).strip()
+    proposer = str(d.get("proposer", "Sandy")).strip()
+    if proposer not in ("Sandy", "迎昕", "力宇"):
+        proposer = "Sandy"
+    target_date = str(d.get("target_date", "")).strip()
+    budget = max(0, parse_int(d.get("budget", 0), 0))
+    plan = str(d.get("plan", "")).strip()
+    pic_id = str(d.get("pic_id", "")).strip()
+    if not title:
+        return jsonify({"ok": False, "error": "請填寫提案標題"}), 400
+    ws = gc_mod.get_goals_ws(get_sheet())
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    gid = f"GOAL-{tw_now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:3]}"
+    reacts = json.dumps({proposer: "👍"}, ensure_ascii=False)
+    ws.append_row([gid, kind, title, proposer, target_date, budget, plan, pic_id, "💡 提案中", "", reacts, "[]", tw_now_str()], value_input_option="USER_ENTERED")
+
+    hero_url = f"{BASE_URL}/family/api/cert_img/{pic_id}" if pic_id else None
+    rows = [
+        ("💡 提案人", proposer, "#0F172A"),
+        ("🏷️ 類型", kind, "#7C3AED"),
+    ]
+    if target_date:
+        rows.append(("📅 目標日期", target_date, "#0284C7"))
+    if budget > 0:
+        rows.append(("💰 預估總金額", f"NT$ {budget:,}（僅供參考，不分攤）", "#D97706"))
+    if plan:
+        rows.append(("📝 計畫說明", plan[:120], "#334155"))
+    rows.append(("", "快來看看並點 👍 想去 或留言討論吧！", "#64748B"))
+    notify_all_family(make_card(
+        f"{proposer}提出了共同小目標：{title}",
+        f"🎯 新的共同小目標：{title}",
+        "#312E81",
+        rows,
+        [{"type": "uri", "label": "👀 查看提案並表態討論", "uri": f"{BASE_URL}/family/goals?role={urllib.parse.quote(proposer)}", "color": "#4F46E5"}],
+        hero_url=hero_url,
+    ), exclude_roles=[proposer])
+    return jsonify({"ok": True, "id": gid})
+
+
+@family_bp.route("/api/goal_react", methods=["POST"])
+def api_goal_react():
+    d = request.get_json(silent=True) or {}
+    gid = str(d.get("id", "")).strip()
+    member = str(d.get("member", "")).strip()
+    reaction = str(d.get("reaction", "👍")).strip()
+    if member not in ("Sandy", "迎昕", "力宇") or reaction not in ("👍", "🤔"):
+        return jsonify({"ok": False, "error": "參數不正確"}), 400
+    ws = gc_mod.get_goals_ws(get_sheet())
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    for idx, r in enumerate(ws.get_all_values()[1:], start=2):
+        if r and r[0].strip() == gid:
+            r = r + [""] * 13
+            try:
+                reacts = json.loads(r[10]) if r[10].strip() else {}
+            except Exception:
+                reacts = {}
+            reacts[member] = reaction
+            new_status = r[8].strip()
+            if new_status == "💡 提案中":
+                new_status = "🗣️ 討論中"
+            ws.batch_update([
+                {"range": f"I{idx}", "values": [[new_status]]},
+                {"range": f"K{idx}", "values": [[json.dumps(reacts, ensure_ascii=False)]]},
+            ], value_input_option="USER_ENTERED")
+            return jsonify({"ok": True, "reacts": reacts})
+    return jsonify({"ok": False, "error": "找不到提案"}), 404
+
+
+@family_bp.route("/api/goal_comment", methods=["POST"])
+def api_goal_comment():
+    d = request.get_json(silent=True) or {}
+    gid = str(d.get("id", "")).strip()
+    member = str(d.get("member", "")).strip()
+    text = str(d.get("text", "")).strip()
+    if member not in ("Sandy", "迎昕", "力宇") or not text:
+        return jsonify({"ok": False, "error": "請填寫留言內容"}), 400
+    ws = gc_mod.get_goals_ws(get_sheet())
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    for idx, r in enumerate(ws.get_all_values()[1:], start=2):
+        if r and r[0].strip() == gid:
+            r = r + [""] * 13
+            try:
+                comments = json.loads(r[11]) if r[11].strip() else []
+            except Exception:
+                comments = []
+            comments.append({"member": member, "text": text[:120], "ts": tw_now_str()[5:]})
+            new_status = "🗣️ 討論中" if r[8].strip() == "💡 提案中" else r[8].strip()
+            ws.batch_update([
+                {"range": f"I{idx}", "values": [[new_status]]},
+                {"range": f"L{idx}", "values": [[json.dumps(comments, ensure_ascii=False)]]},
+            ], value_input_option="USER_ENTERED")
+            return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "找不到提案"}), 404
+
+
+@family_bp.route("/api/goal_status", methods=["POST"])
+def api_goal_status():
+    d = request.get_json(silent=True) or {}
+    gid = str(d.get("id", "")).strip()
+    role = str(d.get("role", "")).strip()
+    status = str(d.get("status", "✅ 全家通過")).strip()
+    mom_note = str(d.get("mom_note", "")).strip()
+    if role != "Sandy":
+        return jsonify({"ok": False, "error": "只有媽媽可以拍板狀態喔"}), 403
+    if status not in gc_mod.GOAL_STATUSES:
+        return jsonify({"ok": False, "error": "狀態不正確"}), 400
+    ws = gc_mod.get_goals_ws(get_sheet())
+    if not ws:
+        return jsonify({"ok": False, "error": "試算表連線失敗"}), 500
+    for idx, r in enumerate(ws.get_all_values()[1:], start=2):
+        if r and r[0].strip() == gid:
+            r = r + [""] * 13
+            title = r[2].strip()
+            ws.update(range_name=f"I{idx}:J{idx}", values=[[status, mom_note]], value_input_option="USER_ENTERED")
+            notify_all_family(make_card(
+                f"共同小目標更新：{title} → {status}",
+                f"👑 媽媽拍板：{status}",
+                "#065F46" if "通過" in status or "完成" in status else "#312E81",
+                [
+                    ("🎯 提案", title, "#0F172A"),
+                    ("📌 最新狀態", status, "#059669"),
+                    ("", f"💌 媽媽的話：{mom_note or '大家一起期待吧！'}", "#334155"),
+                ],
+                [{"type": "uri", "label": "📅 查看共同行事曆及提案板", "uri": f"{BASE_URL}/family/goals?role=Sandy", "color": "#059669"}],
+            ))
+            return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "找不到提案"}), 404
