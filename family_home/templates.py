@@ -2000,6 +2000,15 @@ GOALS_HTML = """<!DOCTYPE html>
         {% endif %}
       {% endfor %}
     </div>
+
+    <!-- 點選任一天立即查看當日完整明細 -->
+    <div id="dayDetailBox" style="display:none;margin-top:10px;background:rgba(15,23,42,0.82);border:1px solid rgba(251,191,36,0.45);border-radius:12px;padding:10px 12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <b id="dayDetailTitle" style="color:#fde68a;font-size:13.5px;"></b>
+        <button type="button" class="btn btn-ghost btn-sm" style="width:auto;padding:2px 8px;" onclick="document.getElementById('dayDetailBox').style.display='none'">✕</button>
+      </div>
+      <div id="dayDetailBody" style="font-size:12.5px;color:#e2e8f0;"></div>
+    </div>
   </div>
 
   <!-- 新增行程（手動 ＋ AI 拍班表可先修改） -->
@@ -2219,7 +2228,29 @@ function syncEndDate() {
   const e = document.getElementById('cEndDate').value;
   if (s && (!e || e < s)) document.getElementById('cEndDate').value = s;
 }
+const MONTH_EVENTS = {{ month_events | tojson }};
+function showDayDetail(ds) {
+  const box = document.getElementById('dayDetailBox');
+  const title = document.getElementById('dayDetailTitle');
+  const body = document.getElementById('dayDetailBody');
+  const list = MONTH_EVENTS.filter(e => e.date === ds);
+  title.textContent = `🔍 ${ds} 當日行程明細（共 ${list.length} 筆）`;
+  if (!list.length) {
+    body.innerHTML = '<div style="color:#6ee7b7;">🟢 這天目前三個人都沒有排行程，全天共同有空！</div>';
+  } else {
+    body.innerHTML = list.map(ev => {
+      const canDel = (CUR_ROLE === 'Sandy' || ev.member === CUR_ROLE);
+      const delBtn = canDel ? `<button type="button" class="btn btn-ghost btn-sm" style="width:auto;padding:2px 7px;" onclick="event.stopPropagation();delEvent('${ev.id}')">🗑️</button>` : '';
+      return `<div class="row-item" style="padding:6px 0;">
+        <div><b>${ev.member}</b>（${ev.start}–${ev.end}）｜<span style="color:#fde68a;">${ev.category}</span>・${ev.title}</div>
+        ${delBtn}
+      </div>`;
+    }).join('');
+  }
+  box.style.display = 'block';
+}
 function toggleDayPick(ds, el) {
+  showDayDetail(ds);
   if (_pickedDays.has(ds)) { _pickedDays.delete(ds); el.classList.remove('cal-picked'); }
   else { _pickedDays.add(ds); el.classList.add('cal-picked'); }
   const bar = document.getElementById('pickedDaysBar');
