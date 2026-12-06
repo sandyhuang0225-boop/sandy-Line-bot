@@ -20,7 +20,7 @@ from flask import Blueprint, request, abort, render_template_string, jsonify, se
 from linebot import LineBotApi, WebhookHandler
 from linebot.exceptions import InvalidSignatureError
 from linebot.models import (
-    MessageEvent, TextMessage, ImageMessage, TextSendMessage,
+    MessageEvent, TextMessage, ImageMessage, AudioMessage, TextSendMessage,
     FlexSendMessage, FollowEvent
 )
 import gspread
@@ -1248,6 +1248,86 @@ def analyze_family_receipt(image_bytes, mime_type="image/jpeg"):
     return {"ok": False, "error": last_err}
 
 
+def _guess_expense_category(item_name):
+    s = str(item_name or "").strip()
+    if any(k in s for k in ("全聯", "買菜", "食材", "水果", "超市", "家樂福", "好市多", "菜市場", "牛奶", "雞蛋")):
+        return "全聯家庭食材"
+    if any(k in s for k in ("水費", "自來水")):
+        return "水費"
+    if any(k in s for k in ("電費", "台電")):
+        return "電費"
+    if any(k in s for k in ("瓦斯", "天然氣")):
+        return "瓦斯費"
+    if any(k in s for k in ("網路", "電信", "寬頻", "第四台", "中華電信", "遠傳", "台灣大")):
+        return "網路電信費"
+    if any(k in s for k in ("管理費",)):
+        return "社區管理費"
+    if any(k in s for k in ("房貸",)):
+        return "房屋貸款"
+    if any(k in s for k in ("修繕", "修理", "家電", "水電工")):
+        return "家電修繕"
+    if any(k in s for k in ("日用品", "衛生紙", "洗衣", "清潔", "拖把", "牙膏")):
+        return "日用品採買"
+    if any(k in s for k in ("餐廳", "聚餐", "臭豆腐", "小吃", "便當", "火鍋", "麵", "飯", "早餐", "午餐", "晚餐", "宵夜", "飲料", "咖啡", "夜市", "滷味", "鹽酥雞", "麵包", "水餃", "點心")):
+        return "家庭聚餐"
+    return "其他家用"
+
+
+def _analyze_expense_parts(parts, prompt_text):
+    if not GEMINI_API_KEY:
+        return {"ok": False, "error": "no_key"}
+    body = {
+        "contents": [{"parts": [{"text": prompt_text}] + parts}],
+        "generationConfig": {"temperature": 0.1, "response_mime_type": "application/json"},
+    }
+    cats = "、".join(EXPENSE_CATEGORIES)
+    last_err = "辨識失敗"
+    for model in ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"]:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+            req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+            txt = res["candidates"][0]["content"]["parts"][0]["text"]
+            txt = re.sub(r"```json\s*|\s*```", "", txt).strip()
+            d = json.loads(txt)
+            if not d.get("is_expense", False):
+                return {"ok": True, "is_expense": False}
+            amt = parse_int(d.get("amount"), 0)
+            if amt <= 0:
+                return {"ok": True, "is_expense": False}
+            cat = str(d.get("category", "")).strip()
+            if cat not in EXPENSE_CATEGORIES:
+                cat = _guess_expense_category(d.get("item", ""))
+            return {"ok": True, "is_expense": True, "item": (str(d.get("item", "")).strip() or "家用支出")[:20], "amount": amt, "category": cat}
+        except Exception as e:
+            last_err = str(e)
+            continue
+    return {"ok": False, "error": last_err}
+
+
+def analyze_family_audio(audio_bytes):
+    cats = "、".join(EXPENSE_CATEGORIES)
+    prompt = f"""你是台灣家庭記帳語音助理。請聽這段語音，判斷說話者是否在記一筆花費（例如「臭豆腐 180」「全聯買菜 850」「電費一千二」）。
+若是記帳，請回傳：{{"is_expense": true, "item": "臭豆腐", "amount": 180, "category": "家庭聚餐"}}
+category 只能選：{cats}。
+若不是記帳（只是打招呼或問問題），回傳：{{"is_expense": false, "item": "", "amount": 0, "category": ""}}
+請只回傳純 JSON。"""
+    b64 = base64.b64encode(audio_bytes).decode("ascii")
+    return _analyze_expense_parts([{"inline_data": {"mime_type": "audio/mp4", "data": b64}}], prompt)
+
+
+def analyze_family_text_nl(text):
+    cats = "、".join(EXPENSE_CATEGORIES)
+    prompt = f"""你是台灣家庭記帳助理。判斷這句話是否在記一筆花費（例如「今天去買臭豆腐花了一百八十元」「買衛生紙兩百五」）：
+句子：「{text}」
+若是記帳，回傳：{{"is_expense": true, "item": "臭豆腐", "amount": 180, "category": "家庭聚餐"}}
+category 只能選：{cats}。
+若不是記帳，回傳：{{"is_expense": false, "item": "", "amount": 0, "category": ""}}
+請只回傳純 JSON。"""
+    return _analyze_expense_parts([], prompt)
+
+
 # ==================== LINE Flex 卡片建構 ====================
 def make_card(alt_text, header_title, header_bg, body_rows, buttons, hero_url=None):
     body_contents = []
@@ -1720,6 +1800,46 @@ def on_image(event):
     threading.Thread(target=_async_receipt, daemon=True).start()
 
 
+@handler.add(MessageEvent, message=AudioMessage)
+def on_audio(event):
+    if _is_dup(event.reply_token):
+        return
+    uid = event.source.user_id
+    role = load_bindings().get(uid)
+    if role not in ("Sandy", "迎昕", "力宇"):
+        line_bot_api.reply_message(event.reply_token, build_welcome_binding_card())
+        return
+    try:
+        line_bot_api.reply_message(event.reply_token, TextSendMessage(text="🎙️ 收到語音訊息！AI 正在聽寫並自動記進家庭帳本，約 2～3 秒後回傳確認卡片…"))
+    except Exception as re_err:
+        logger.error(f"[Family] Reply audio ack err: {re_err}")
+
+    def _async_audio():
+        try:
+            content = line_bot_api.get_message_content(event.message.id)
+            audio_bytes = b"".join(content.iter_content())
+            parsed = analyze_family_audio(audio_bytes)
+            if not parsed.get("ok") or not parsed.get("is_expense"):
+                line_bot_api.push_message(uid, TextSendMessage(text="🎙️ 沒有聽出明確的記帳品項與金額，可直接打字「臭豆腐 180」或「全聯 850」1 秒入帳喔！"))
+                return
+            cat = parsed["category"]
+            payer = default_payer(cat, role)
+            note = f"{role}協助採買・刷媽媽卡" if (is_mom_payer(payer) and role in ("迎昕", "力宇")) else "LINE 語音 AI 記帳"
+            rec = record_family_expense(tw_today(), cat, parsed["item"], parsed["amount"], payer, note, role)
+            if rec.get("ok"):
+                line_bot_api.push_message(uid, build_expense_card(rec, role, "🎙️ 語音 AI 已記進家庭帳本"))
+            else:
+                line_bot_api.push_message(uid, TextSendMessage(text=f"⚠️ 記帳失敗：{rec.get('error')}"))
+        except Exception as ex:
+            logger.error(f"[Family] Audio async error: {ex}")
+            try:
+                line_bot_api.push_message(uid, TextSendMessage(text="⚠️ 語音記帳發生問題，請直接打字「品項 金額」例如：臭豆腐 180"))
+            except Exception:
+                pass
+
+    threading.Thread(target=_async_audio, daemon=True).start()
+
+
 @handler.add(MessageEvent, message=TextMessage)
 def on_text(event):
     if _is_dup(event.reply_token):
@@ -1988,30 +2108,34 @@ def on_text(event):
         ))
         return
 
-    m_exp = re.match(r"^(全聯|買菜|食材|水果|超市|家樂福|好市多|水費|電費|水電|瓦斯|網路|電信|管理費|房貸|日用品|修繕|聚餐|家用)[\s:：]*([^\d]*)\s*(\d+)\s*元?$", txt)
+    m_exp = re.match(r"^([^\d\n]{1,22}?)\s*[:：]?\s*(\d{1,6})\s*(?:元|塊|NT)?[。！!？?]*$", txt)
     if m_exp and role in ("Sandy", "迎昕", "力宇"):
-        kw, extra, amt_str = m_exp.group(1), m_exp.group(2).strip(), m_exp.group(3)
-        amt = parse_int(amt_str, 0)
-        if amt > 0:
-            cat_map = {
-                "全聯": "全聯家庭食材", "買菜": "全聯家庭食材", "食材": "全聯家庭食材",
-                "水果": "全聯家庭食材", "超市": "全聯家庭食材", "家樂福": "全聯家庭食材", "好市多": "全聯家庭食材",
-                "水費": "水費", "電費": "電費", "水電": "電費", "瓦斯": "瓦斯費", "網路": "網路電信費", "電信": "網路電信費",
-                "管理費": "社區管理費", "房貸": "房屋貸款", "日用品": "日用品採買", "修繕": "家電修繕", "聚餐": "家庭聚餐", "家用": "日用品採買"
-            }
-            cat = cat_map.get(kw, "全聯家庭食材")
-            item_name = f"{kw}{extra}" if extra else kw
+        item_name = m_exp.group(1).strip()
+        amt = parse_int(m_exp.group(2), 0)
+        if amt > 0 and item_name:
+            cat = _guess_expense_category(item_name)
             payer = default_payer(cat, role)
             if is_mom_payer(payer) and role in ("迎昕", "力宇"):
                 note = f"{role}協助採買・刷媽媽卡" if cat in ("全聯家庭食材", "日用品採買", "家庭聚餐") else f"{role}代為登記"
             else:
-                note = "LINE 一行快速記帳"
+                note = "LINE 語音／快速記帳"
             rec = record_family_expense(tw_today(), cat, item_name, amt, payer, note, role)
             if rec.get("ok"):
                 line_bot_api.reply_message(event.reply_token, build_expense_card(rec, role, "✅ 已記進家庭透明帳本"))
             else:
                 line_bot_api.reply_message(event.reply_token, TextSendMessage(text=f"⚠️ 記帳失敗：{rec.get('error')}"))
             return
+
+    if role in ("Sandy", "迎昕", "力宇") and len(txt) <= 45 and re.search(r"[\d一二三四五六七八九十百千萬兩]", txt):
+        nl_res = analyze_family_text_nl(txt)
+        if nl_res.get("ok") and nl_res.get("is_expense"):
+            cat = nl_res["category"]
+            payer = default_payer(cat, role)
+            note = f"{role}協助採買・刷媽媽卡" if (is_mom_payer(payer) and role in ("迎昕", "力宇")) else "LINE 語音 AI 記帳"
+            rec = record_family_expense(tw_today(), cat, nl_res["item"], nl_res["amount"], payer, note, role)
+            if rec.get("ok"):
+                line_bot_api.reply_message(event.reply_token, build_expense_card(rec, role, "✅ AI 已聽懂並記進家庭帳本"))
+                return
 
     # 預設友善指引
     line_bot_api.reply_message(
