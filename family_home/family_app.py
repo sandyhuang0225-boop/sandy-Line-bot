@@ -3083,7 +3083,7 @@ def api_goal_add():
         rows,
         [{"type": "uri", "label": "👀 查看提案並表態討論", "uri": f"{BASE_URL}/family/goals?role={urllib.parse.quote(proposer)}", "color": "#4F46E5"}],
         hero_url=hero_url,
-    ), exclude_roles=[proposer])
+    ))
     return jsonify({"ok": True, "id": gid})
 
 

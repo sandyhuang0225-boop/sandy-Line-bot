@@ -1897,8 +1897,9 @@ GOALS_HTML = """<!DOCTYPE html>
     .cal-hdr { text-align: center; font-size: 11px; font-weight: 800; color: #94a3b8; padding: 4px 0; }
     .cal-cell {
       min-height: 62px; background: rgba(15,23,42,0.65); border: 1px solid rgba(255,255,255,0.08);
-      border-radius: 8px; padding: 4px 3px; font-size: 10px; overflow: hidden;
+      border-radius: 8px; padding: 4px 3px; font-size: 10px; overflow: hidden; cursor: pointer;
     }
+    .cal-cell.cal-picked { border: 2px solid #fbbf24 !important; box-shadow: 0 0 0 1px #fbbf24 inset; background: rgba(245,158,11,0.18) !important; }
     .cal-cell.all-free { border-color: rgba(16,185,129,0.55); background: rgba(16,185,129,0.10); }
     .cal-cell.day-free { border-color: rgba(56,189,248,0.45); }
     .cal-day { font-weight: 800; font-size: 11px; color: #e2e8f0; margin-bottom: 2px; display: flex; justify-content: space-between; }
@@ -1982,7 +1983,7 @@ GOALS_HTML = """<!DOCTYPE html>
         {% if cell is none %}
           <div></div>
         {% else %}
-          <div class="cal-cell {% if cell.is_all_free %}all-free{% elif cell.is_day_free %}day-free{% endif %}">
+          <div class="cal-cell {% if cell.is_all_free %}all-free{% elif cell.is_day_free %}day-free{% endif %}" data-date="{{ cell.date }}" onclick="toggleDayPick('{{ cell.date }}', this)">
             <div class="cal-day">
               <span>{{ cell.day }}</span>
               {% if cell.is_all_free %}<span style="color:#6ee7b7;font-size:9px;">空</span>{% elif cell.is_day_free %}<span style="color:#7dd3fc;font-size:9px;">日</span>{% endif %}
@@ -2010,20 +2011,28 @@ GOALS_HTML = """<!DOCTYPE html>
     </div>
 
     <div id="calManualBox">
-      <div class="sub-grid" style="margin-top:0;">
-        <div>
-          <label class="fld-label" style="margin-top:0;">日期</label>
-          <input type="date" id="cDate">
-        </div>
-        <div>
-          <label class="fld-label" style="margin-top:0;">類型</label>
-          <select id="cCat">
-            {% for cat in cal_categories %}
-            <option value="{{ cat }}">{{ cat }}</option>
-            {% endfor %}
-          </select>
+      <div id="pickedDaysBar" style="display:none;margin-bottom:8px;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,0.15);border:1px solid rgba(251,191,36,0.45);font-size:12px;color:#fde68a;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span id="pickedDaysTxt"></span>
+          <button type="button" class="btn btn-ghost btn-sm" style="width:auto;padding:3px 8px;" onclick="clearPickedDays()">清除</button>
         </div>
       </div>
+      <div class="sub-grid" style="margin-top:0;">
+        <div>
+          <label class="fld-label" style="margin-top:0;">開始日期（或直接點上方月曆連選多天）</label>
+          <input type="date" id="cDate" onchange="syncEndDate()">
+        </div>
+        <div>
+          <label class="fld-label" style="margin-top:0;">結束日期（連假選多天）</label>
+          <input type="date" id="cEndDate">
+        </div>
+      </div>
+      <label class="fld-label">類型</label>
+      <select id="cCat">
+        {% for cat in cal_categories %}
+        <option value="{{ cat }}">{{ cat }}</option>
+        {% endfor %}
+      </select>
       <div class="sub-grid">
         <div>
           <label class="fld-label">開始時間</label>
@@ -2200,7 +2209,33 @@ GOALS_HTML = """<!DOCTYPE html>
 <script>
 const CUR_ROLE = '{{ role }}';
 const CUR_MONTH = '{{ month }}';
-document.getElementById('cDate').value = new Date(new Date().getTime() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const todayStr = new Date(new Date().getTime() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+document.getElementById('cDate').value = todayStr;
+document.getElementById('cEndDate').value = todayStr;
+const _pickedDays = new Set();
+
+function syncEndDate() {
+  const s = document.getElementById('cDate').value;
+  const e = document.getElementById('cEndDate').value;
+  if (s && (!e || e < s)) document.getElementById('cEndDate').value = s;
+}
+function toggleDayPick(ds, el) {
+  if (_pickedDays.has(ds)) { _pickedDays.delete(ds); el.classList.remove('cal-picked'); }
+  else { _pickedDays.add(ds); el.classList.add('cal-picked'); }
+  const bar = document.getElementById('pickedDaysBar');
+  if (_pickedDays.size > 0) {
+    const arr = Array.from(_pickedDays).sort();
+    bar.style.display = 'block';
+    document.getElementById('pickedDaysTxt').textContent = `📌 已在月曆點選 ${arr.length} 天：` + arr.map(d => d.slice(5).replace('-', '/')).join('、');
+  } else {
+    bar.style.display = 'none';
+  }
+}
+function clearPickedDays() {
+  _pickedDays.clear();
+  document.querySelectorAll('.cal-cell.cal-picked').forEach(el => el.classList.remove('cal-picked'));
+  document.getElementById('pickedDaysBar').style.display = 'none';
+}
 
 function showToast(m) {
   const t = document.getElementById('toast');
@@ -2216,22 +2251,40 @@ function switchCalTab(tab) {
 function quickCal(cat, title) {
   document.getElementById('cCat').value = cat;
   document.getElementById('cTitle').value = title;
+  if (cat === '放假／有空' || cat === '回家／回南部') {
+    document.getElementById('cStart').value = '00:00';
+    document.getElementById('cEnd').value = '23:59';
+  }
+}
+function expandDateRange(s, e) {
+  if (!s) return [];
+  if (!e || e < s) return [s];
+  const out = [];
+  let cur = new Date(s + 'T00:00:00');
+  const end = new Date(e + 'T00:00:00');
+  while (cur <= end && out.length < 31) {
+    const y = cur.getFullYear(), m = String(cur.getMonth() + 1).padStart(2, '0'), d = String(cur.getDate()).padStart(2, '0');
+    out.push(`${y}-${m}-${d}`);
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
 }
 async function addManualEvent() {
-  const item = {
-    date: document.getElementById('cDate').value,
-    start: document.getElementById('cStart').value || '09:00',
-    end: document.getElementById('cEnd').value || '18:00',
-    category: document.getElementById('cCat').value,
-    title: document.getElementById('cTitle').value.trim() || document.getElementById('cCat').value,
-  };
-  if (!item.date) { alert('請選擇日期'); return; }
+  const dates = _pickedDays.size > 0
+    ? Array.from(_pickedDays).sort()
+    : expandDateRange(document.getElementById('cDate').value, document.getElementById('cEndDate').value);
+  if (!dates.length) { alert('請先選擇日期或在月曆上點選日子'); return; }
+  const start = document.getElementById('cStart').value || '09:00';
+  const end = document.getElementById('cEnd').value || '18:00';
+  const category = document.getElementById('cCat').value;
+  const title = document.getElementById('cTitle').value.trim() || category;
+  const items = dates.map(date => ({ date, start, end, category, title }));
   const r = await fetch('/family/api/calendar_batch_add', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({member: CUR_ROLE, items: [item]})
+    body: JSON.stringify({member: CUR_ROLE, items})
   });
   const d = await r.json();
-  if (d.ok) { showToast('✅ 已寫入共同行事曆！'); setTimeout(() => location.reload(), 800); }
+  if (d.ok) { showToast(`✅ 已寫入 ${d.added} 天行程到共同行事曆！`); setTimeout(() => location.reload(), 800); }
   else alert(d.error || '寫入失敗');
 }
 
