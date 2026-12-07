@@ -69,6 +69,14 @@ try:
 except Exception as e:
     print(f"[FamilyHome] Mount error: {e}")
 
+# ==================== 【手機密碼版】退休決策精算 Blueprint ====================
+try:
+    from retire_module import retire_bp
+    app.register_blueprint(retire_bp, url_prefix="/retire")
+    print("[RetireModule] Module loaded successfully on /retire")
+except Exception as e:
+    print(f"[RetireModule] Mount error: {e}")
+
 # ==================== 【方案A台股帳本＆Gemini視覺AI截圖記帳】====================
 import stock_vision
 

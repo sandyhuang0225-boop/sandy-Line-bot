@@ -1,0 +1,124 @@
+/* 退休人生計畫 — 第二階段專屬樣式（不影響原公司退休金模組） */
+.s2-top-tabs {
+  display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap;
+}
+.s2-top-tab {
+  flex: 1; min-width: 240px; padding: 12px 16px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,0.14); background: rgba(17,25,44,0.85);
+  color: #cbd5e1; font-size: 14px; font-weight: 800; cursor: pointer;
+  font-family: inherit; text-align: center; transition: all .15s;
+}
+.s2-top-tab.active {
+  background: linear-gradient(135deg, rgba(245,158,11,0.22), rgba(99,102,241,0.24));
+  border-color: #f59e0b; color: #fef08a; box-shadow: 0 4px 18px rgba(245,158,11,0.18);
+}
+
+.s2-toolbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 14px; padding: 10px 14px; margin-bottom: 14px;
+}
+.s2-subnav {
+  display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
+}
+.s2-pill {
+  padding: 8px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(17,25,44,0.85); color: #cbd5e1; font-size: 12.5px; font-weight: 800;
+  cursor: pointer; font-family: inherit;
+}
+.s2-pill.active {
+  background: linear-gradient(135deg, #6366f1, #4338ca); color: #fff; border-color: #818cf8;
+}
+
+.s2-profile-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
+}
+.s2-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.s2-grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+
+.s2-kpi {
+  background: rgba(8,13,26,0.72); border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 12px; padding: 10px 12px;
+}
+.s2-kpi .l { font-size: 11px; color: #94a3b8; }
+.s2-kpi .v { font-size: 18px; font-weight: 900; color: #fef08a; margin-top: 2px; font-family: Consolas, inherit; }
+.s2-kpi .s { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
+
+/* 固定左欄比較表 */
+.s2-table-wrap {
+  overflow-x: auto; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px;
+  background: rgba(8,13,26,0.65);
+}
+.s2-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; min-width: 720px; }
+.s2-table th, .s2-table td {
+  padding: 9px 10px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  border-right: 1px solid rgba(255,255,255,0.05); text-align: right; white-space: nowrap;
+}
+.s2-table th:first-child, .s2-table td:first-child {
+  position: sticky; left: 0; z-index: 2; background: #0f172a;
+  text-align: left; font-weight: 800; color: #e2e8f0; border-right: 2px solid rgba(251,191,36,0.3);
+  min-width: 145px;
+}
+.s2-table thead th { background: #17223a; color: #fde68a; font-weight: 800; }
+.s2-table thead th:first-child { z-index: 3; background: #17223a; }
+
+/* 投保方案一致配色 */
+.st-np { border-top: 3px solid #a78bfa !important; }
+.st-pt { border-top: 3px solid #38bdf8 !important; }
+.st-ft { border-top: 3px solid #10b981 !important; }
+.st-un { border-top: 3px solid #f59e0b !important; }
+.st-bz { border-top: 3px solid #fb7185 !important; }
+
+.tag-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.dot-np { background: #a78bfa; }
+.dot-pt { background: #38bdf8; }
+.dot-ft { background: #10b981; }
+.dot-un { background: #f59e0b; }
+.dot-bz { background: #fb7185; }
+
+/* 驗證狀態徽章 */
+.v-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;
+}
+.v-ok { background: rgba(16,185,129,0.2); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.45); }
+.v-hyp { background: rgba(245,158,11,0.2); color: #fde68a; border: 1px solid rgba(245,158,11,0.45); }
+.v-tbd { background: rgba(244,63,94,0.2); color: #fda4af; border: 1px solid rgba(244,63,94,0.45); }
+
+.s2-warn {
+  background: rgba(244,63,94,0.13); border: 1px solid rgba(251,113,133,0.45);
+  border-radius: 12px; padding: 10px 12px; font-size: 12.5px; color: #fecdd3; margin-bottom: 12px;
+}
+.s2-ok-box {
+  background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.45);
+  border-radius: 12px; padding: 10px 12px; font-size: 12.5px; color: #d1fae5; margin-bottom: 12px;
+}
+.s2-policy-details {
+  margin-top: 14px; background: rgba(8,13,26,0.65); border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px; padding: 10px 14px;
+}
+.s2-policy-details summary { cursor: pointer; font-weight: 800; font-size: 13px; color: #93c5fd; }
+
+.s2-child-card {
+  background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px; padding: 14px; margin-bottom: 12px;
+}
+.s2-chk-item {
+  display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px;
+  border-radius: 9px; background: rgba(255,255,255,0.04); margin-top: 6px; font-size: 13px; cursor: pointer;
+}
+.s2-chk-item input { width: 17px; height: 17px; margin-top: 2px; accent-color: #10b981; flex-shrink: 0; }
+
+/* A4 橫式列印 */
+@page { size: A4 landscape; margin: 10mm; }
+@media print {
+  body { background: #fff !important; color: #111827 !important; padding: 0 !important; }
+  .hero, .s2-top-tabs, .s2-toolbar, .s2-subnav, .no-print, .toast { display: none !important; }
+  .card, .s2-kpi, .s2-child-card, .s2-table-wrap {
+    background: #fff !important; color: #111827 !important; border-color: #cbd5e1 !important;
+    box-shadow: none !important; break-inside: avoid;
+  }
+  .s2-table th, .s2-table td, .s2-table th:first-child, .s2-table td:first-child {
+    background: #fff !important; color: #111827 !important; border-color: #cbd5e1 !important;
+  }
+  .s2-kpi .v, .card h2 { color: #1e293b !important; }
+}

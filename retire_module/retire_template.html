@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>個人退休決策精算 App</title>
+  <style>
+    :root {
+      --bg: #080d1a;
+      --panel: #11192c;
+      --panel-2: #17223a;
+      --border: rgba(255,255,255,0.09);
+      --gold: #f59e0b;
+      --gold-soft: #fde68a;
+      --emerald: #10b981;
+      --sky: #38bdf8;
+      --purple: #a78bfa;
+      --rose: #fb7185;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 18px 14px 64px;
+      font-family: -apple-system, BlinkMacSystemFont, "Microsoft JhengHei", "PingFang TC", sans-serif;
+      background: radial-gradient(circle at 85% 0%, #1e1b4b 0%, #080d1a 48%, #050811 100%);
+      color: var(--text); line-height: 1.55;
+    }
+    .wrap { max-width: 1220px; margin: 0 auto; }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, rgba(245,158,11,0.16), rgba(99,102,241,0.18), rgba(17,25,44,0.96));
+      border: 1px solid rgba(251,191,36,0.38);
+      border-radius: 22px; padding: 20px 24px; margin-bottom: 16px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;
+    }
+    .hero h1 { margin: 4px 0; font-size: 23px; font-weight: 900; color: #fef08a; letter-spacing: 0.3px; }
+    .hero .sub { margin: 0; font-size: 13px; color: #cbd5e1; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+    .badge {
+      font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px;
+      background: rgba(15,23,42,0.72); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0;
+    }
+    .badge.gold { border-color: rgba(251,191,36,0.5); color: #fde68a; }
+    .badge.green { border-color: rgba(16,185,129,0.5); color: #6ee7b7; }
+    .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      border: none; border-radius: 10px; padding: 9px 14px; font-size: 12.5px; font-weight: 800;
+      cursor: pointer; font-family: inherit; transition: transform .1s, opacity .15s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #d97706); color: #0b1120; }
+    .btn-purple { background: linear-gradient(135deg, #8b5cf6, #6d28d9); color: #fff; }
+    .btn-ghost { background: rgba(255,255,255,0.07); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.14); }
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+    .btn-chip {
+      background: rgba(255,255,255,0.06); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .btn-chip:hover, .btn-chip.active { background: rgba(245,158,11,0.22); border-color: #f59e0b; color: #fef08a; }
+
+    /* Layout */
+    .layout { display: grid; grid-template-columns: 370px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 18px; padding: 16px 18px; margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px; font-size: 15.5px; font-weight: 800; color: #fde68a;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .sec-title {
+      font-size: 12px; font-weight: 800; color: #93c5fd; text-transform: uppercase;
+      letter-spacing: 0.5px; margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    .sec-title:first-of-type { margin-top: 2px; padding-top: 0; border-top: none; }
+
+    /* Form Controls */
+    .fld { margin-bottom: 10px; }
+    .fld label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: #cbd5e1; font-weight: 700; margin-bottom: 4px;
+    }
+    .fld .val-tag { color: #fef08a; font-family: Consolas, monospace; font-weight: 800; }
+    .fld input[type=number], .fld select {
+      width: 100%; padding: 8px 10px; border-radius: 9px;
+      border: 1px solid rgba(255,255,255,0.14); background: #09101f;
+      color: #fef08a; font-size: 13.5px; font-weight: 800; font-family: Consolas, inherit; outline: none;
+    }
+    .fld input[type=number]:focus, .fld select:focus { border-color: #f59e0b; }
+    .fld input[type=range] { width: 100%; accent-color: #f59e0b; cursor: pointer; margin: 2px 0; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+    .toggle-row {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      background: rgba(15,23,42,0.65); border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 10px; font-size: 12px; color: #e2e8f0; cursor: pointer; margin-top: 6px;
+    }
+    .toggle-row input { width: 16px; height: 16px; accent-color: #10b981; }
+
+    /* Timeline Banner */
+    .timeline-box {
+      background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(167,139,250,0.12));
+      border: 1px solid rgba(56,189,248,0.35); border-radius: 16px; padding: 15px 18px; margin-bottom: 16px;
+    }
+    .tl-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+    .tl-date { font-size: 22px; font-weight: 900; color: #7dd3fc; font-family: Consolas, inherit; }
+    .tl-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-top: 10px; }
+    .mini-kpi { background: rgba(8,13,26,0.65); border: 1px solid rgba(255,255,255,0.09); border-radius: 11px; padding: 8px 10px; }
+    .mini-kpi .l { font-size: 11px; color: var(--muted); }
+    .mini-kpi .v { font-size: 15px; font-weight: 900; color: #f8fafc; margin-top: 2px; }
+    .mini-kpi .s { font-size: 10.5px; color: #94a3b8; }
+
+    /* Advisor Banner */
+    .advisor {
+      background: linear-gradient(135deg, rgba(16,185,129,0.12), rgba(17,25,44,0.96));
+      border: 1px solid rgba(16,185,129,0.42); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px;
+    }
+    .advisor.warn {
+      background: linear-gradient(135deg, rgba(244,63,94,0.14), rgba(17,25,44,0.96));
+      border-color: rgba(251,113,133,0.5);
+    }
+    .adv-item { font-size: 12.8px; color: #e2e8f0; margin: 5px 0; }
+
+    /* Scenario Cards */
+    .sc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .sc-grid { grid-template-columns: 1fr; } }
+    .sc-card {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 16px; padding: 14px 16px; position: relative; transition: border-color .2s;
+    }
+    .sc-card.winner {
+      border-color: #f59e0b; box-shadow: 0 0 0 1px rgba(245,158,11,0.35), 0 8px 24px rgba(245,158,11,0.12);
+    }
+    .win-tag {
+      position: absolute; top: 10px; right: 12px; font-size: 11px; font-weight: 900;
+      padding: 2px 9px; border-radius: 999px; background: #f59e0b; color: #080d1a;
+    }
+    .sc-title { font-size: 14.5px; font-weight: 900; color: #f8fafc; margin-bottom: 4px; padding-right: 72px; }
+    .sc-sub { font-size: 11.5px; color: var(--muted); margin-bottom: 10px; }
+    .sc-big { font-size: 24px; font-weight: 900; font-family: Consolas, monospace; color: #fde68a; }
+    .sc-big-label { font-size: 11px; color: #94a3b8; }
+    .sc-lines { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 8px; font-size: 12px; }
+    .sc-line { display: flex; justify-content: space-between; margin: 3px 0; gap: 6px; }
+    .sc-line span:first-child { color: #94a3b8; }
+    .sc-line span:last-child { font-family: Consolas, monospace; font-weight: 800; color: #f1f5f9; }
+    .pos { color: #34d399 !important; }
+    .neg { color: #fda4af !important; }
+    .gold { color: #fbbf24 !important; }
+    .sky { color: #7dd3fc !important; }
+
+    /* Charts & Table */
+    .bar-row { margin: 9px 0; }
+    .bar-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .bar-track { background: rgba(255,255,255,0.07); height: 14px; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+    th, td { padding: 8px 7px; border-bottom: 1px solid rgba(255,255,255,0.07); text-align: left; }
+    th { color: #fde68a; font-size: 11.5px; background: rgba(8,13,26,0.55); }
+    .num { text-align: right; font-family: Consolas, monospace; font-weight: 800; }
+    tr.highlight-row { background: rgba(245,158,11,0.12); }
+
+    .snap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .snap-card {
+      background: rgba(8,13,26,0.7); border: 1px solid rgba(167,139,250,0.35);
+      border-radius: 12px; padding: 10px 12px; font-size: 12px; position: relative;
+    }
+    .snap-del {
+      position: absolute; top: 8px; right: 8px; background: none; border: none;
+      color: #94a3b8; cursor: pointer; font-size: 13px;
+    }
+    .toast {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+      background: #10b981; color: #fff; padding: 10px 20px; border-radius: 999px;
+      font-size: 13px; font-weight: 800; display: none; z-index: 9999;
+    }
+  </style>
+  <link rel="stylesheet" href="/retire/assets/stage2.css?key={{ admin_key }}">
+</head>
+<body>
+<div class="wrap">
+  <!-- Hero -->
+  <div class="hero">
+    <div>
+      <h1>🧭 <span id='hdrAppTitle'>個人退休決策精算 App</span></h1>
+      <p class="sub">專為純舊制資深員工打造：自提 6% × 提前結存 × 自然退休 × 彈性 Layoff（2N / 2N+1 / 2N+1+3 / 自訂）＋ 115 年度稅務與 60 歲複利全精算</p>
+      <div class="badge-row">
+        <span class="badge gold"><span id='hdrCompanyNote'>入職日：依雲端設定</span></span>
+        <span class="badge"><span id='hdrBirthNote'>生日：依雲端設定</span></span>
+        <span class="badge green">45 基數封頂日：2028/09/01</span>
+      </div>
+    </div>
+    <div class="hero-actions">
+      <button class="btn btn-gold" onclick="saveSnapshot()">📌 存成對比快照</button>
+      <button class="btn btn-purple" onclick="cloudSaveRetire()">☁️ 同步參數至雲端</button>
+      <button class="btn btn-ghost" onclick="resetDefaults()">↺ 恢復預設</button>
+    </div>
+  </div>
+
+  <!-- 頂部雙頁籤切換（保留原公司退休金系統，新增第二階段社會保險與風險管理） -->
+  <div class="s2-top-tabs no-print">
+    <button id="btnTopStage1" class="s2-top-tab active" onclick="Stage2App.switchTop('stage1')">🏢 一、公司退休金＆優退精算（原系統完整保留）</button>
+    <button id="btnTopStage2" class="s2-top-tab" onclick="Stage2App.switchTop('stage2')">🛡️ 二、退休後社會保險與家庭風險管理（R01–R06）</button>
+  </div>
+
+  <div id="tabStage1">
+  <div class="layout">
+    <!-- Left Controls -->
+    <div>
+      <div class="card">
+        <h2>🎛️ 薪資＆公司計薪公式設定</h2>
+
+        <div class="sec-title">1. 公司平均工資（HR 確認：14個月底薪/12 + 日當 + 獎金）</div>
+        <div class="row-2">
+          <div class="fld">
+            <label>每月本薪（元）</label>
+            <input type="number" id="inBase" value="60000" step="1000" oninput="calc()">
+          </div>
+          <div class="fld">
+            <label>每月日當（元）</label>
+            <input type="number" id="inAllowance" value="0" step="500" oninput="calc()">
+          </div>
+        </div>
+        <div class="chips" style="margin-bottom:10px;">
+          <button class="btn-chip" onclick="setBase(Number((window.RETIRE_CLOUD_CFG&&window.RETIRE_CLOUD_CFG.stage1Base)||60000))">預設本薪</button>
+          <button class="btn-chip" onclick="setBase(110000)">保守底薪 11萬</button>
+        </div>
+
+        <div class="fld">
+          <label>
+            <span>結算前「6 個月實領獎金總額」</span>
+            <span class="val-tag" id="lblBonus6m">0 元</span>
+          </label>
+          <input type="range" id="inBonus6m" min="0" max="440000" step="10000" value="0" oninput="calc()">
+          <div class="chips">
+            <button class="btn-chip" onclick="setBonus(0)">2026現況(0元)</button>
+            <button class="btn-chip" onclick="setBonus(110000)">1季達標(11萬)</button>
+            <button class="btn-chip" onclick="setBonus(220000)">2季達標(22萬)</button>
+            <button class="btn-chip" onclick="setBonus(300000)">2季超標(30萬)</button>
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="fld">
+            <label>每年預估調薪（%）</label>
+            <input type="number" id="inRaise" value="1.5" step="0.5" min="0" max="10" oninput="calc()">
+          </div>
+          <div class="fld">
+            <label>優離「大 N」微調倍率</label>
+            <select id="inBigNMode" onchange="calc()">
+              <option value="same">與公司均薪相同</option>
+              <option value="full22">強制含滿額季獎金(22萬/半年)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sec-title">2. Layoff／優離方案彈性公式（自由組合）</div>
+        <div class="chips" style="margin-bottom:8px;">
+          <button class="btn-chip" onclick="setLayoff(2, 0, 48, 'total')">2N (Cap 48)</button>
+          <button class="btn-chip" onclick="setLayoff(2, 1, 48, 'total')">2N+1 (Cap 48)</button>
+          <button class="btn-chip" onclick="setLayoff(2, 4, 48, 'total')">2N+1+3 (總包48)</button>
+          <button class="btn-chip" onclick="setLayoff(2, 4, 48, '2n_only')">2N(48)+1+3</button>
+          <button class="btn-chip" onclick="setLayoff(2, 6, 999, 'none')">2N+6 (無上限)</button>
+        </div>
+        <div class="row-2">
+          <div class="fld">
+            <label>N 倍率（如 2N 填 2）</label>
+            <input type="number" id="inLayMult" value="2" step="0.5" min="0.5" max="3" oninput="calc()">
+          </div>
+          <div class="fld">
+            <label>額外加碼月數（如 +1+3 填 4）</label>
+            <input type="number" id="inLayPlus" value="4" step="1" min="0" max="24" oninput="calc()">
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="fld">
+            <label>月數上限 Cap（無上限填 999）</label>
+            <input type="number" id="inLayCap" value="48" step="1" min="12" max="999" oninput="calc()">
+          </div>
+          <div class="fld">
+            <label>Cap 適用範圍</label>
+            <select id="inLayCapMode" onchange="calc()">
+              <option value="total">限制整個總包（含加碼）</option>
+              <option value="2n_only">只限制 N×倍率，加碼外加</option>
+              <option value="none">不設上限</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sec-title">3. 稅務與投資複利假設（115年度新制）</div>
+        <div class="row-2">
+          <div class="fld">
+            <label>在職邊際稅率（自提節稅用）</label>
+            <select id="inTaxRate" onchange="calc()">
+              <option value="5">5%（0～61萬）</option>
+              <option value="12" selected>12%（61～138萬）★114年實際</option>
+              <option value="20">20%（138～277萬）</option>
+              <option value="30">30%（277～519萬）</option>
+              <option value="40">40%（519萬以上）</option>
+            </select>
+          </div>
+          <div class="fld">
+            <label>純舊制自提比例（%）</label>
+            <select id="inSelfPct" onchange="calc()">
+              <option value="6" selected>6%（9,000元/月 滿額）</option>
+              <option value="3">3%（4,500元/月）</option>
+              <option value="0">0%（不自提）</option>
+            </select>
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="fld">
+            <label>勞保局專戶年化報酬（%）</label>
+            <input type="number" id="inLaborRoi" value="6.5" step="0.5" min="1" max="15" oninput="calc()">
+          </div>
+          <div class="fld">
+            <label>自理現金投資報酬（%）</label>
+            <input type="number" id="inSelfRoi" value="7.5" step="0.5" min="1" max="18" oninput="calc()">
+          </div>
+        </div>
+        <div class="fld" style="margin-top:6px;">
+          <label>
+            <span>退休當年「退休金以外」的綜所淨額（元）</span>
+            <span class="val-tag" id="lblBaseNet"></span>
+          </label>
+          <input type="number" id="inBaseNet" value="1099514" step="10000" oninput="calc()">
+          <div class="chips">
+            <button class="btn-chip" onclick="setBaseNet(1099514)">上班整年｜扶養爸爸＋迎昕（≈110萬）</button>
+            <button class="btn-chip" onclick="setBaseNet(1254854)">上班整年｜只扶養爸爸（≈125萬）</button>
+            <button class="btn-chip" onclick="setBaseNet(0)">💡 1月初退休（≈0）</button>
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">退職所得會「疊加」在這個淨額上面，依 115 年度累進級距精算真實稅金（不是只算預扣 6%）。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Dashboard -->
+    <div>
+      <!-- Timeline Slider -->
+      <div class="timeline-box">
+        <div class="tl-top">
+          <div>
+            <div style="font-size:12px;color:#bae6fd;font-weight:800;">📅 拖動時間軸：模擬預計「結算／退休／優離」月份</div>
+            <div class="tl-date" id="lblTargetDate">2027 年 09 月 01 日</div>
+          </div>
+          <div class="chips">
+            <button class="btn-chip" onclick="setMonthIdx(0)">現在 2026/12</button>
+            <button class="btn-chip" onclick="setMonthIdx(3)">2027/03 (滿28年)</button>
+            <button class="btn-chip" onclick="setMonthIdx(9)">2027/09 (進位44基數)</button>
+            <button class="btn-chip" onclick="setMonthIdx(15)">2028/03 (滿55歲)</button>
+            <button class="btn-chip" onclick="setMonthIdx(21)">2028/09 (45封頂!)</button>
+          </div>
+        </div>
+        <input type="range" id="inMonthIdx" min="0" max="27" value="9" style="width:100%;margin-top:10px;accent-color:#38bdf8;" oninput="calc()">
+        <div class="tl-stats">
+          <div class="mini-kpi">
+            <div class="l">當時精準年齡</div>
+            <div class="v" id="kAge">-</div>
+            <div class="s" id="kTo60">-</div>
+          </div>
+          <div class="mini-kpi">
+            <div class="l">服務年資 → 法定基數</div>
+            <div class="v gold" id="kUnits">-</div>
+            <div class="s" id="kNextStep">-</div>
+          </div>
+          <div class="mini-kpi">
+            <div class="l">公司月平均工資</div>
+            <div class="v sky" id="kAvgWage">-</div>
+            <div class="s" id="kBigNWage">-</div>
+          </div>
+          <div class="mini-kpi">
+            <div class="l">115年一次領全免稅額</div>
+            <div class="v pos" id="kFreeTax">-</div>
+            <div class="s">20.6萬 × 進位年資</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Smart Advisor -->
+      <div class="advisor" id="advisorBox"></div>
+
+      <!-- 4 Scenario Cards -->
+      <div class="sc-grid" id="scGrid"></div>
+
+      <!-- Comparison Chart -->
+      <div class="card">
+        <h2>📊 四大路徑終極 PK：一路滾存到 60 歲（2033/02/25）的【稅後總資產價值】</h2>
+        <div id="barChart"></div>
+        <div style="font-size:11.5px;color:#94a3b8;margin-top:8px;">
+          ※ 比較基準完全拉平到同一時間點（60 歲）：「提前結存」按勞保局專戶複利＋60 歲月退免稅計算；「自然退休／優離領現」則扣除實際退職所得稅後，以妳設定的自理投資報酬率複利至 60 歲（不含留任期間續領之薪資，只純粹比較退休金包本身效益）。
+        </div>
+      </div>
+
+      <!-- Milestone Stair-Step Table -->
+      <div class="card">
+        <h2>🪜 未來 2 年「法定基數跳躍台階」最佳退休時機表（差 1 天就多半個基數！）</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>關鍵時間節點</th>
+                <th>當時年齡</th>
+                <th class="num">法定基數</th>
+                <th class="num">自然退休稅前</th>
+                <th class="num">一次領實繳稅</th>
+                <th class="num">提前結存→60歲終值</th>
+                <th class="num">優離套用目前公式</th>
+              </tr>
+            </thead>
+            <tbody id="milestoneBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Saved Snapshots -->
+      <div class="card">
+        <h2>
+          <span>📌 我儲存的方案快照比較（按右上角「存成對比快照」可並排記錄不同情境）</span>
+          <button class="btn btn-ghost btn-sm" onclick="clearSnapshots()">清空快照</button>
+        </h2>
+        <div class="snap-grid" id="snapGrid"></div>
+      </div>
+    </div>
+  </div>
+  </div><!-- /#tabStage1 -->
+
+  <div id="tabStage2" style="display:none;"></div>
+</div>
+
+<div class="toast" id="toast">✅ 完成！</div>
+
+<script>
+const STORE_KEY = 'sandy_retire_app_v4';
+const SNAP_KEY = 'sandy_retire_snaps_v1';
+const _hd = ((window.RETIRE_CLOUD_CFG&&window.RETIRE_CLOUD_CFG.hireDate)||'2005-01-01').split('-'); const HIRE_YEAR = +_hd[0]||2005, HIRE_MONTH = +_hd[1]||1;
+const _bd = ((window.RETIRE_CLOUD_CFG&&window.RETIRE_CLOUD_CFG.birthDate)||'1980-01-01').split('-'); const BIRTH_YEAR = +_bd[0]||1980, BIRTH_MONTH = +_bd[1]||1, BIRTH_DAY = +_bd[2]||1;
+const START_Y = 2026, START_M = 12; // idx 0 = 2026/12
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 2400);
+}
+function fmt(n) { return Math.round(n).toLocaleString('zh-TW'); }
+function fmtWan(n) { return (n / 10000).toFixed(1) + ' 萬'; }
+
+function idxToYM(idx) {
+  const totalM = START_Y * 12 + (START_M - 1) + idx;
+  return { y: Math.floor(totalM / 12), m: (totalM % 12) + 1 };
+}
+
+// 精準計算 入職日起至 y/m/01 之服務年資與勞基法 §55 基數
+function calcTenure(y, m) {
+  const months = (y - HIRE_YEAR) * 12 + (m - HIRE_MONTH);
+  const fullY = Math.floor(months / 12);
+  const remM = months % 12;
+  // 勞基法 §55：15年內每年2基數(30)，逾15年每年1基數；未滿半年以半年計(0.5)，滿半年以一年計(1)
+  let effYears = fullY;
+  if (remM === 0) effYears = fullY;
+  else if (remM < 6) effYears = fullY + 0.5;
+  else effYears = fullY + 1;
+
+  const rawUnits = effYears <= 15 ? effYears * 2 : 30 + (effYears - 15);
+  const units = Math.min(45, rawUnits);
+  const taxYears = Math.ceil(months / 12); // 所得稅退職服務年資：未滿半年以半年計、滿半年以一年計
+  const taxEffYears = remM === 0 ? fullY : (remM < 6 ? fullY + 0.5 : fullY + 1);
+  return { months, fullY, remM, effYears, units, taxEffYears };
+}
+
+function calcAge(y, m) {
+  // target day = 1st of month; birthday = Feb 25 -> turns age in March
+  const totalM = (y - BIRTH_YEAR) * 12 + (m - BIRTH_MONTH) - 1;
+  const ageY = Math.floor(totalM / 12);
+  const ageM = ((totalM % 12) + 12) % 12;
+  // years until 2033/02/25 (~2033/03/01)
+  const monthsTo60 = Math.max(0, (2033 - y) * 12 + (3 - m));
+  return { ageY, ageM, yearsTo60: monthsTo60 / 12, monthsTo60 };
+}
+
+// 115 年度綜所稅累進稅額
+function progTax(net) {
+  if (net <= 0) return 0;
+  if (net <= 610000) return net * 0.05;
+  if (net <= 1380000) return net * 0.12 - 42700;
+  if (net <= 2770000) return net * 0.20 - 153100;
+  if (net <= 5190000) return net * 0.30 - 430100;
+  return net * 0.40 - 949100;
+}
+
+// 115 年度（2026）一次領退職所得稅計算：退職所得疊加在當年其他淨額之上，算「增量稅金」
+function calcLumpTax(gross, serviceYears, baseNet) {
+  const free = 206000 * serviceYears;
+  const midCap = 414000 * serviceYears;
+  let taxable = 0;
+  if (gross <= free) taxable = 0;
+  else if (gross <= midCap) taxable = (gross - free) * 0.5;
+  else taxable = (midCap - free) * 0.5 + (gross - midCap);
+
+  const withhold6 = Math.round(taxable * 0.06);
+  const b = baseNet || 0;
+  const actualTax = Math.max(0, progTax(b + taxable) - progTax(b));
+  return { free, taxable: Math.round(taxable), withhold6, actualTax: Math.round(actualTax), extraMay: Math.round(actualTax - withhold6) };
+}
+
+function getInputs() {
+  return {
+    base: parseFloat(document.getElementById('inBase').value) || 0,
+    allowance: parseFloat(document.getElementById('inAllowance').value) || 0,
+    bonus6m: parseFloat(document.getElementById('inBonus6m').value) || 0,
+    raise: parseFloat(document.getElementById('inRaise').value) || 0,
+    bigNMode: document.getElementById('inBigNMode').value,
+    layMult: parseFloat(document.getElementById('inLayMult').value) || 2,
+    layPlus: parseFloat(document.getElementById('inLayPlus').value) || 0,
+    layCap: parseFloat(document.getElementById('inLayCap').value) || 48,
+    layCapMode: document.getElementById('inLayCapMode').value,
+    taxRate: parseFloat(document.getElementById('inTaxRate').value) || 20,
+    selfPct: parseFloat(document.getElementById('inSelfPct').value) || 6,
+    laborRoi: parseFloat(document.getElementById('inLaborRoi').value) || 6.5,
+    selfRoi: parseFloat(document.getElementById('inSelfRoi').value) || 7.5,
+    janRetire: (parseFloat(document.getElementById('inBaseNet').value) || 0) <= 0,
+    baseNet: parseFloat(document.getElementById('inBaseNet').value) || 0,
+    monthIdx: parseInt(document.getElementById('inMonthIdx').value) || 0,
+  };
+}
+
+function computeAt(inp, mIdx) {
+  const { y, m } = idxToYM(mIdx);
+  const yearsFromNow = mIdx / 12;
+  const raiseFactor = Math.pow(1 + inp.raise / 100, yearsFromNow);
+  const curBase = inp.base * raiseFactor;
+  // HR 公式：14個月底薪/12 + 日當 + 獎金（近6個月實領 / 6）
+  const avgWage = (curBase * 14 / 12) + inp.allowance + (inp.bonus6m / 6);
+  const bigNWage = inp.bigNMode === 'full22'
+    ? (curBase * 14 / 12) + inp.allowance + (220000 / 6)
+    : avgWage;
+
+  const ten = calcTenure(y, m);
+  const age = calcAge(y, m);
+
+  // 1) 純舊制自提 6% 模組（從現在持續自提到 60 歲或退休月份，這裡算「持續自提到退休月份、滾到 60 歲」）
+  const monthlySelf = Math.min(150000, curBase) * (inp.selfPct / 100);
+  const annualSelf = monthlySelf * 12;
+  const annualTaxSave = annualSelf * (inp.taxRate / 100);
+  const contribMonths = Math.max(12, mIdx + 1); // 至少展示 1 年起算，或到退休月
+  // 假設先看「到目標日」累計自提，若 mIdx=0 仍呈現 1 年基準方便理解
+  const effContribY = Math.max(1, yearsFromNow);
+  const rL = inp.laborRoi / 100;
+  const rS = inp.selfRoi / 100;
+  // 每年投入 annualSelf 持續 effContribY 年，再滾存剩餘 yearsTo60 年
+  const selfFVAtRetire = rL > 0 ? annualSelf * ((Math.pow(1 + rL, effContribY) - 1) / rL) : annualSelf * effContribY;
+  const selfFVAt60 = selfFVAtRetire * Math.pow(1 + rL, age.yearsTo60);
+  const selfTotalTaxSaved = annualTaxSave * effContribY;
+
+  // 2) 提前結存進勞保局專戶（2026新法）
+  // 結存當下 0 稅；剩餘基數 (45 - units) 若繼續留任滿 30 年再領，這裡先把結存金額滾至 60 歲
+  const settleGross = avgWage * ten.units;
+  const remainUnits = Math.max(0, 45 - ten.units);
+  const yearsToCap = Math.max(0, ((2028 - y) * 12 + (9 - m)) / 12);
+  const remainAvgAtCap = ((inp.base * Math.pow(1 + inp.raise / 100, (21 / 12))) * 14 / 12) + inp.allowance + (inp.bonus6m / 6);
+  const remainGross = remainUnits * remainAvgAtCap;
+  const settleFV60 = settleGross * Math.pow(1 + rL, age.yearsTo60);
+  // 若後續剩餘基數也在 2028/9 封頂時結存入專戶滾到 60 歲（4.5年）
+  const remainFV60 = remainGross * Math.pow(1 + rL, 4.5);
+  const totalSettleFV60 = settleFV60 + remainFV60;
+  const monthlyPension20y = totalSettleFV60 / 240; // 簡化 20 年攤提月退估算
+  const annualPension20y = monthlyPension20y * 12;
+  const settleMonthlyTaxFree = annualPension20y <= 894000;
+
+  // 3) 自然退休直接領現金（一次領）
+  const natGross = avgWage * ten.units;
+  const natTax = calcLumpTax(natGross, ten.taxEffYears, inp.baseNet);
+  const natNet = natGross - natTax.actualTax;
+  const natFV60 = natNet * Math.pow(1 + rS, age.yearsTo60);
+
+  // 4) 公司優離／Layoff（彈性公式）
+  const nVal = ten.effYears;
+  let layUnits = 0;
+  const baseNUnits = nVal * inp.layMult;
+  if (inp.layCapMode === 'none' || inp.layCap >= 999) {
+    layUnits = baseNUnits + inp.layPlus;
+  } else if (inp.layCapMode === '2n_only') {
+    layUnits = Math.min(baseNUnits, inp.layCap) + inp.layPlus;
+  } else {
+    layUnits = Math.min(baseNUnits + inp.layPlus, inp.layCap);
+  }
+  const layGross = bigNWage * layUnits;
+  const layTax = calcLumpTax(layGross, ten.taxEffYears, inp.baseNet);
+  const layNet = layGross - layTax.actualTax;
+  const layFV60 = layNet * Math.pow(1 + rS, age.yearsTo60);
+
+  return {
+    y, m, ten, age, curBase, avgWage, bigNWage,
+    self: { monthlySelf, annualSelf, annualTaxSave, effContribY, selfTotalTaxSaved, selfFVAt60 },
+    settle: { settleGross, remainUnits, remainGross, settleFV60, totalSettleFV60, monthlyPension20y, annualPension20y, settleMonthlyTaxFree },
+    nat: { natGross, natTax, natNet, natFV60 },
+    lay: { layUnits, layGross, layTax, layNet, layFV60 }
+  };
+}
+
+let lastRes = null;
+
+function calc() {
+  const inp = getInputs();
+  localStorage.setItem(STORE_KEY, JSON.stringify(inp));
+  document.getElementById('lblBonus6m').textContent = fmt(inp.bonus6m) + ' 元（月均 +' + fmt(inp.bonus6m / 6) + '）';
+  document.getElementById('lblBaseNet').textContent = inp.baseNet <= 0 ? '1月退休模式' : fmtWan(inp.baseNet);
+
+  const r = computeAt(inp, inp.monthIdx);
+  lastRes = { inp, r };
+
+  // Timeline Header
+  document.getElementById('lblTargetDate').textContent = `${r.y} 年 ${String(r.m).padStart(2,'0')} 月 01 日`;
+  document.getElementById('kAge').textContent = `${r.age.ageY} 歲 ${r.age.ageM} 個月`;
+  document.getElementById('kTo60').textContent = `距 60 歲解鎖：${r.age.yearsTo60.toFixed(1)} 年`;
+  document.getElementById('kUnits').textContent = `${r.ten.fullY}年${r.ten.remM}月 → ${r.ten.units} 基數`;
+
+  // Next step tip
+  let nextTxt = '🎉 已達 45 基數法定最高封頂！';
+  if (r.ten.units < 45) {
+    const nextStepM = r.ten.remM < 6 ? (6 - r.ten.remM) : (12 - r.ten.remM);
+    nextTxt = `再多做 ${nextStepM} 個月可再跳 +0.5 基數`;
+  }
+  document.getElementById('kNextStep').textContent = nextTxt;
+  document.getElementById('kAvgWage').textContent = fmt(r.avgWage) + ' 元';
+  document.getElementById('kBigNWage').textContent = `優離大 N：${fmt(r.bigNWage)} 元`;
+  document.getElementById('kFreeTax').textContent = fmtWan(r.nat.natTax.free);
+
+  // Smart Advisor
+  const advLines = [];
+  let isWarn = false;
+  if (inp.bonus6m < 100000) {
+    isWarn = true;
+    const lost = ((220000 - inp.bonus6m) / 6) * r.ten.units;
+    advLines.push(`⚠️ <b>重大時機提醒（2026 無獎金陷阱）：</b>目前設定近 6 個月獎金僅 ${fmt(inp.bonus6m)} 元，若此刻結算會比「領滿 2 季達標獎金（22 萬）」<b>直接少拿約 ${fmtWan(lost)}！</b>強烈建議等到領完獎金後再結算。`);
+  } else {
+    advLines.push(`✅ <b>獎金窗口漂亮：</b>近 6 個月實領獎金 ${fmt(inp.bonus6m)} 元，幫妳把 ${r.ten.units} 個基數墊高了 <b>+${fmtWan((inp.bonus6m / 6) * r.ten.units)}</b>！`);
+  }
+
+  const diffSettleVsNat = r.settle.settleFV60 - r.nat.natFV60;
+  if (diffSettleVsNat > 0) {
+    advLines.push(`🏦 <b>複利＆節稅分析：</b>在此報酬率下，「提前結存進勞保局專戶（滾到 60 歲月退免稅）」比「現在自然退休領現自投」多出約 <b>+${fmtWan(diffSettleVsNat)}</b>，代價是資金須鎖至 2033 年。`);
+  } else {
+    advLines.push(`💵 <b>現金自主權勝出：</b>因妳設定自理投資報酬率（${inp.selfRoi}%）高於勞保局（${inp.laborRoi}%），就算扣完退職稅，「自然退休領現自己投資」到 60 歲仍比鎖在專戶多出 <b>+${fmtWan(-diffSettleVsNat)}</b>！`);
+  }
+
+  const layBonusDiff = r.lay.layNet - r.nat.natNet;
+  advLines.push(`🔥 <b>優離防線提醒：</b>若觸發目前設定的優離公式（<b>${r.lay.layUnits.toFixed(1)} 個大 N</b>），稅後實領比自然退休多出 <b style="color:#fde68a;">+${fmtWan(layBonusDiff)}</b>！若未來 1–2 年有組織異動可能，先不結存才能守住完整籌碼。`);
+
+  const advBox = document.getElementById('advisorBox');
+  advBox.className = 'advisor' + (isWarn ? ' warn' : '');
+  advBox.innerHTML = `<div style="font-size:13px;font-weight:900;color:#fde68a;margin-bottom:4px;">🧠 小 A 即時決策診斷（依目前設定自動運算）</div>` + advLines.map(x => `<div class="adv-item">${x}</div>`).join('');
+
+  // Determine Winner among B, C, D at age 60
+  const maxFV = Math.max(r.settle.totalSettleFV60, r.nat.natFV60, r.lay.layFV60);
+
+  // 4 Scenario Cards
+  const layFormulaLabel = `${inp.layMult}N${inp.layPlus ? '+' + inp.layPlus : ''}` + (inp.layCapMode === 'none' || inp.layCap >= 999 ? '（無上限）' : (inp.layCapMode === '2n_only' ? `（${inp.layMult}N Cap ${inp.layCap}，+${inp.layPlus}外加）` : `（總包 Cap ${inp.layCap}）`));
+
+  document.getElementById('scGrid').innerHTML = `
+    <div class="sc-card">
+      <div class="sc-title">① 純舊制個人自提 ${inp.selfPct}%（無痛先拿）</div>
+      <div class="sc-sub">零風險、不鎖 43 基數、不影響優離，每年現賺退稅</div>
+      <div class="sc-big pos">+${fmt(r.self.annualTaxSave)} <span style="font-size:13px;">元/年省稅</span></div>
+      <div class="sc-big-label">每月自提 ${fmt(r.self.monthlySelf)} 元（年提 ${fmt(r.self.annualSelf)} 元全免稅）</div>
+      <div class="sc-lines">
+        <div class="sc-line"><span>至目標日累計省稅（${r.self.effContribY.toFixed(1)}年）</span><span class="pos">+${fmt(r.self.selfTotalTaxSaved)} 元</span></div>
+        <div class="sc-line"><span>自提專戶滾至 60 歲終值</span><span class="gold">${fmtWan(r.self.selfFVAt60)}</span></div>
+        <div class="sc-line"><span>對舊制基數＆優離影響</span><span class="pos">完全無影響 ✅</span></div>
+      </div>
+    </div>
+
+    <div class="sc-card ${r.settle.totalSettleFV60 === maxFV ? 'winner' : ''}">
+      ${r.settle.totalSettleFV60 === maxFV ? '<span class="win-tag">🏆 60歲最高</span>' : ''}
+      <div class="sc-title">② 提前結存進勞保局（${r.ten.units}基數入專戶）</div>
+      <div class="sc-sub">2026新法：當年 0 稅，鎖至 2033/02/25（60歲）領取</div>
+      <div class="sc-big gold">${fmtWan(r.settle.totalSettleFV60)}</div>
+      <div class="sc-big-label">60 歲專戶預估總值（含剩餘 ${r.settle.remainUnits} 基數）</div>
+      <div class="sc-lines">
+        <div class="sc-line"><span>本次入專戶本金（${r.ten.units}基數）</span><span>${fmtWan(r.settle.settleGross)}</span></div>
+        <div class="sc-line"><span>結存當年所得稅</span><span class="pos">0 元（遞延）</span></div>
+        <div class="sc-line"><span>60歲選月退（20年估）</span><span class="sky">${fmt(r.settle.monthlyPension20y)} 元/月</span></div>
+        <div class="sc-line"><span>月退年領 vs 89.4萬免稅額</span><span class="${r.settle.settleMonthlyTaxFree ? 'pos' : 'neg'}">${r.settle.settleMonthlyTaxFree ? '終身 0 所得稅 🎉' : '逾免稅額部分計稅'}</span></div>
+      </div>
+    </div>
+
+    <div class="sc-card ${r.nat.natFV60 === maxFV ? 'winner' : ''}">
+      ${r.nat.natFV60 === maxFV ? '<span class="win-tag">🏆 60歲最高</span>' : ''}
+      <div class="sc-title">③ 自然退休一次領現（${r.ten.units}基數自投）</div>
+      <div class="sc-sub">立即落袋自由投資（自設年化 ${inp.selfRoi}%）</div>
+      <div class="sc-big sky">${fmtWan(r.nat.natNet)} <span style="font-size:13px;">稅後現金</span></div>
+      <div class="sc-big-label">若自投滾至 60 歲預估終值：${fmtWan(r.nat.natFV60)}</div>
+      <div class="sc-lines">
+        <div class="sc-line"><span>稅前退休金（${r.ten.units}基數）</span><span>${fmtWan(r.nat.natGross)}</span></div>
+        <div class="sc-line"><span>發放當下預扣 6%</span><span class="neg">-${fmt(r.nat.natTax.withhold6)} 元</span></div>
+        <div class="sc-line"><span>次年 5 月實繳總稅金${inp.janRetire ? '(1月退降稅)' : ''}</span><span class="neg">-${fmt(r.nat.natTax.actualTax)} 元</span></div>
+        <div class="sc-line"><span>5 月報稅需補(退)差額</span><span class="neg">${r.nat.natTax.extraMay >= 0 ? '補繳 ' + fmt(r.nat.natTax.extraMay) : '退稅 ' + fmt(-r.nat.natTax.extraMay)} 元</span></div>
+      </div>
+    </div>
+
+    <div class="sc-card ${r.lay.layFV60 === maxFV ? 'winner' : ''}">
+      ${r.lay.layFV60 === maxFV ? '<span class="win-tag">🏆 60歲最高</span>' : ''}
+      <div class="sc-title">④ 公司優離／Layoff（${r.lay.layUnits.toFixed(1)} 個大 N）</div>
+      <div class="sc-sub">公式：${layFormulaLabel}</div>
+      <div class="sc-big" style="color:#fb7185;">${fmtWan(r.lay.layNet)} <span style="font-size:13px;">稅後現金</span></div>
+      <div class="sc-big-label">若自投滾至 60 歲預估終值：${fmtWan(r.lay.layFV60)}</div>
+      <div class="sc-lines">
+        <div class="sc-line"><span>稅前總包（${r.lay.layUnits.toFixed(1)}大N）</span><span>${fmtWan(r.lay.layGross)}</span></div>
+        <div class="sc-line"><span>次年 5 月實繳總稅金</span><span class="neg">-${fmt(r.lay.layTax.actualTax)} 元</span></div>
+        <div class="sc-line"><span>比自然退休稅後多賺</span><span class="pos">+${fmtWan(r.lay.layNet - r.nat.natNet)} 🔥</span></div>
+        <div class="sc-line"><span>滾到 60 歲多出總價值</span><span class="gold">+${fmtWan(r.lay.layFV60 - r.nat.natFV60)}</span></div>
+      </div>
+    </div>
+  `;
+
+  // Bar Chart
+  const bars = [
+    { name: `④ 公司優離 (${r.lay.layUnits.toFixed(1)}大N) 領現自投至60歲`, val: r.lay.layFV60, sub: `稅後現領 ${fmtWan(r.lay.layNet)}`, color: 'linear-gradient(90deg,#f43f5e,#fb7185)' },
+    { name: `② 提前結存進勞保局專戶（含剩餘基數滾至60歲）`, val: r.settle.totalSettleFV60, sub: `月領約 ${fmt(r.settle.monthlyPension20y)}/月`, color: 'linear-gradient(90deg,#d97706,#fbbf24)' },
+    { name: `③ 自然退休 (${r.ten.units}基數) 領現自投至60歲`, val: r.nat.natFV60, sub: `稅後現領 ${fmtWan(r.nat.natNet)}`, color: 'linear-gradient(90deg,#0284c7,#38bdf8)' },
+  ];
+  const maxBar = Math.max(...bars.map(b => b.val), 1);
+  document.getElementById('barChart').innerHTML = bars.map(b => `
+    <div class="bar-row">
+      <div class="bar-head">
+        <span>${b.name} <span style="color:#94a3b8;font-weight:400;">（${b.sub}）</span></span>
+        <span style="color:#fde68a;font-family:Consolas,monospace;">${fmtWan(b.val)}</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" style="width:${(b.val / maxBar * 100).toFixed(1)}%;background:${b.color};"></div></div>
+    </div>
+  `).join('');
+
+  // Milestone Stair-Step Table
+  const milestones = [
+    { idx: 0, label: '2026/12（現在・43基數）' },
+    { idx: 3, label: '2027/03（滿 28 年・43基數）' },
+    { idx: 4, label: '2027/04（28年1月・跳 43.5 基數！）' },
+    { idx: 9, label: '2027/09（28.5年・跳 44 基數！）' },
+    { idx: 15, label: '2028/03（滿 55 歲・44基數）' },
+    { idx: 16, label: '2028/04（29年1月・跳 44.5 基數！）' },
+    { idx: 21, label: '2028/09（29.5年・🏆 45基數封頂！）' },
+    { idx: 25, label: '2029/01（滿封頂＋1月低稅窗口！）' },
+  ];
+  document.getElementById('milestoneBody').innerHTML = milestones.map(ms => {
+    const mRes = computeAt(inp, ms.idx);
+    const isCur = ms.idx === inp.monthIdx;
+    return `<tr class="${isCur ? 'highlight-row' : ''}" style="cursor:pointer;" onclick="setMonthIdx(${ms.idx})">
+      <td><b>${ms.label}</b></td>
+      <td>${mRes.age.ageY}歲${mRes.age.ageM}月</td>
+      <td class="num gold">${mRes.ten.units}</td>
+      <td class="num">${fmtWan(mRes.nat.natGross)}</td>
+      <td class="num neg">-${fmtWan(mRes.nat.natTax.actualTax)}</td>
+      <td class="num pos">${fmtWan(mRes.settle.totalSettleFV60)}</td>
+      <td class="num" style="color:#fda4af;">${fmtWan(mRes.lay.layNet)} <span style="font-size:10px;color:#94a3b8;">(${mRes.lay.layUnits.toFixed(0)}N)</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function setBase(v) { document.getElementById('inBase').value = v; calc(); }
+function setBonus(v) { document.getElementById('inBonus6m').value = v; calc(); }
+function setBaseNet(v) { document.getElementById('inBaseNet').value = v; calc(); }
+function setMonthIdx(v) { document.getElementById('inMonthIdx').value = v; calc(); }
+function setLayoff(mult, plus, cap, mode) {
+  document.getElementById('inLayMult').value = mult;
+  document.getElementById('inLayPlus').value = plus;
+  document.getElementById('inLayCap').value = cap;
+  document.getElementById('inLayCapMode').value = mode;
+  calc();
+}
+
+function renderSnapshots() {
+  const snaps = JSON.parse(localStorage.getItem(SNAP_KEY) || '[]');
+  const box = document.getElementById('snapGrid');
+  if (!snaps.length) {
+    box.innerHTML = `<div style="color:#94a3b8;font-size:12.5px;">尚未儲存快照。調整好參數後點擊右上角「📌 存成對比快照」，就能並排比較不同退休月份與獎金情境！</div>`;
+    return;
+  }
+  box.innerHTML = snaps.map((s, i) => `
+    <div class="snap-card">
+      <button class="snap-del" onclick="delSnap(${i})" title="刪除">✕</button>
+      <div style="font-weight:900;color:#fde68a;margin-bottom:4px;">${s.title}</div>
+      <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">${s.meta}</div>
+      <div class="sc-line"><span>提前結存→60歲</span><span class="gold">${fmtWan(s.settle60)}</span></div>
+      <div class="sc-line"><span>自然退休稅後現金</span><span class="sky">${fmtWan(s.natNet)}</span></div>
+      <div class="sc-line"><span>自然退休自投→60歲</span><span class="pos">${fmtWan(s.nat60)}</span></div>
+      <div class="sc-line"><span>優離稅後現金</span><span class="neg">${fmtWan(s.layNet)}</span></div>
+    </div>
+  `).join('');
+}
+
+function saveSnapshot() {
+  if (!lastRes) return;
+  const { inp, r } = lastRes;
+  const snaps = JSON.parse(localStorage.getItem(SNAP_KEY) || '[]');
+  snaps.unshift({
+    title: `${r.y}/${String(r.m).padStart(2,'0')}（${r.ten.units}基數・獎金${fmtWan(inp.bonus6m)}）`,
+    meta: `本薪${fmtWan(inp.base)}｜稅率${inp.taxRate}%｜勞退${inp.laborRoi}% vs 自投${inp.selfRoi}%｜優離${r.lay.layUnits.toFixed(0)}大N`,
+    settle60: r.settle.totalSettleFV60,
+    natNet: r.nat.natNet,
+    nat60: r.nat.natFV60,
+    layNet: r.lay.layNet
+  });
+  localStorage.setItem(SNAP_KEY, JSON.stringify(snaps.slice(0, 6)));
+  renderSnapshots();
+  showToast('📌 已存成對比快照！');
+}
+
+function delSnap(i) {
+  const snaps = JSON.parse(localStorage.getItem(SNAP_KEY) || '[]');
+  snaps.splice(i, 1);
+  localStorage.setItem(SNAP_KEY, JSON.stringify(snaps));
+  renderSnapshots();
+}
+
+function clearSnapshots() {
+  localStorage.removeItem(SNAP_KEY);
+  renderSnapshots();
+}
+
+function copyReport() {
+  if (!lastRes) return;
+  const { inp, r } = lastRes;
+  const txt = [
+    `【Sandy 公司退休決策精算快照】`,
+    `• 模擬日期：${r.y}/${String(r.m).padStart(2,'0')}/01（${r.age.ageY}歲${r.age.ageM}月，年資${r.ten.fullY}年${r.ten.remM}月 → ${r.ten.units}基數）`,
+    `• 薪資參數：本薪 ${fmt(inp.base)}｜日當 ${fmt(inp.allowance)}｜近6個月獎金 ${fmt(inp.bonus6m)}｜加薪 ${inp.raise}%`,
+    `• 公司月平均工資：${fmt(r.avgWage)} 元（優離大N：${fmt(r.bigNWage)} 元）`,
+    `• 稅率＆報酬：稅率 ${inp.taxRate}%${inp.janRetire ? '（1月退降稅）' : ''}｜勞退 ${inp.laborRoi}%｜自投 ${inp.selfRoi}%`,
+    `---`,
+    `1) 純舊制自提 ${inp.selfPct}%：年省稅 ${fmt(r.self.annualTaxSave)} 元，60歲自提專戶 ${fmtWan(r.self.selfFVAt60)}`,
+    `2) 提前結存進勞保局：本次入帳 ${fmtWan(r.settle.settleGross)}（當年0稅），含剩餘基數至60歲滾存 ${fmtWan(r.settle.totalSettleFV60)}（20年月退約 ${fmt(r.settle.monthlyPension20y)} 元/月）`,
+    `3) 自然退休一次領現：稅前 ${fmtWan(r.nat.natGross)} → 實繳稅 ${fmt(r.nat.natTax.actualTax)} 元 → 稅後 ${fmtWan(r.nat.natNet)}（自投至60歲 ${fmtWan(r.nat.natFV60)}）`,
+    `4) 優離/Layoff（${r.lay.layUnits.toFixed(1)}大N）：稅前 ${fmtWan(r.lay.layGross)} → 稅後 ${fmtWan(r.lay.layNet)}（比自然退休多 +${fmtWan(r.lay.layNet - r.nat.natNet)}，自投至60歲 ${fmtWan(r.lay.layFV60)}）`
+  ].join('\n');
+  navigator.clipboard.writeText(txt).then(() => showToast('📋 已複製精算報告！直接貼給小 A 就能一起討論！'));
+}
+
+function resetDefaults() {
+  localStorage.removeItem(STORE_KEY);
+  location.reload();
+}
+
+// Load saved state
+(function init() {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+  if (saved) {
+    const map = {
+      inBase: saved.base, inAllowance: saved.allowance, inBonus6m: saved.bonus6m,
+      inRaise: saved.raise, inBigNMode: saved.bigNMode, inLayMult: saved.layMult,
+      inLayPlus: saved.layPlus, inLayCap: saved.layCap, inLayCapMode: saved.layCapMode,
+      inTaxRate: saved.taxRate, inSelfPct: saved.selfPct, inLaborRoi: saved.laborRoi,
+      inSelfRoi: saved.selfRoi, inMonthIdx: saved.monthIdx, inBaseNet: saved.baseNet
+    };
+    Object.entries(map).forEach(([id, val]) => {
+      if (val !== undefined && document.getElementById(id)) document.getElementById(id).value = val;
+    });
+  }
+  calc();
+  renderSnapshots();
+})();
+
+(function hydrateFromCloud(){
+  const cfg = window.RETIRE_CLOUD_CFG || {};
+  if (cfg.appTitle && document.getElementById('hdrAppTitle')) document.getElementById('hdrAppTitle').textContent = cfg.appTitle;
+  if (cfg.companyNote && document.getElementById('hdrCompanyNote')) document.getElementById('hdrCompanyNote').textContent = cfg.companyNote;
+  if (cfg.birthNote && document.getElementById('hdrBirthNote')) document.getElementById('hdrBirthNote').textContent = cfg.birthNote;
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+  if (!saved) {
+    if (cfg.stage1Base && document.getElementById('inBase')) document.getElementById('inBase').value = cfg.stage1Base;
+    if (cfg.stage1Allowance !== undefined && document.getElementById('inAllowance')) document.getElementById('inAllowance').value = cfg.stage1Allowance;
+    calc();
+  }
+})();
+async function cloudSaveRetire() {
+  const s2 = JSON.parse(localStorage.getItem('sandy_retire_stage2_v1') || '{}');
+  const p = s2.profile || {};
+  const payload = {
+    stage1Base: document.getElementById('inBase')?.value,
+    stage1Allowance: document.getElementById('inAllowance')?.value,
+    baseSalary: p.baseSalary, leaveAge: p.leaveAge,
+    laborYearsAtLeave: p.laborYearsAtLeave, avg60: p.avg60, avg36: p.avg36, childrenCount: p.childrenCount
+  };
+  const r = await fetch('/retire/api/save?key=' + encodeURIComponent(window.RETIRE_ADMIN_KEY || ''), {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+  });
+  const d = await r.json();
+  if (d.ok) showToast('☁️ 已同步個人參數至私人雲端！');
+  else alert(d.error || '同步失敗');
+}
+</script>
+<script>window.RETIRE_CLOUD_CFG = {{ cloud_cfg | tojson }}; window.RETIRE_ADMIN_KEY = {{ admin_key | tojson }};</script>
+<script src="/retire/assets/policy_db.js?key={{ admin_key }}"></script>
+<script src="/retire/assets/stage2_app.js?key={{ admin_key }}"></script>
+</body>
+</html>
