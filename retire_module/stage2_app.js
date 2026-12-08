@@ -61,6 +61,17 @@
       earlyDeathAge: 68,
       disabilityAge: 58,
       claimAge: 65
+    },
+    r07: {
+      settleAmount: 4000000,
+      settleDate: '2027-01-15',
+      claimAge: 60,
+      empContribOn: true,
+      selfContribOn: true,
+      officialFundRate: 5.5,
+      year1NegTest: false,
+      twoYrDepositRate: 1.7,
+      selfInvestRate: 7.0
     }
   };
 
@@ -80,6 +91,7 @@
       merged.r04 = Object.assign({}, DEFAULT_STATE.r04, raw.r04 || {});
       merged.r05 = Object.assign({}, DEFAULT_STATE.r05, raw.r05 || {});
       merged.r06 = Object.assign({}, DEFAULT_STATE.r06, raw.r06 || {});
+      merged.r07 = Object.assign({}, DEFAULT_STATE.r07, raw.r07 || {});
       if (Array.isArray(raw.r01) && raw.r01.length === 5) merged.r01 = raw.r01;
       return merged;
     } catch (e) {
@@ -911,6 +923,182 @@
     `;
   }
 
+  function renderR07() {
+    const p = state.profile;
+    const r7 = state.r07;
+    const sd = new Date((r7.settleDate || '2027-01-15') + 'T00:00:00');
+    const y0 = Number.isNaN(sd.getTime()) ? 2027 : sd.getFullYear();
+    const endOfY0 = new Date(y0, 11, 31);
+    const daysHeldY0 = Math.max(1, Math.min(365, Math.round((endOfY0 - sd) / 86400000) + 1));
+    const y0Frac = daysHeldY0 / 365;
+
+    // 依出生年計算滿 claimAge 之年度
+    const birthY = parseInt(String(p.birthDate || '1980-01-01').slice(0, 4), 10) || 1980;
+    const claimYear = birthY + Math.max(60, r7.claimAge);
+    const leaveYear = birthY + Math.max(50, p.leaveAge);
+    const totalYears = Math.max(1, claimYear - y0 + 1);
+
+    const wage = Math.max(0, p.baseSalary || 60000);
+    const mEmp = r7.empContribOn ? Math.round(wage * 0.06) : 0;
+    const mSelf = r7.selfContribOn ? Math.round(wage * 0.06) : 0;
+
+    let bal = Math.max(0, r7.settleAmount || 0);
+    let cumSettle = bal;
+    let cumEmp = 0;
+    let cumSelf = 0;
+    let cumActualGain = 0;
+    let cumMinGuarantee = 0; // 兩年定存單利累計（非每年保證正報酬）
+    const timeline = [];
+
+    for (let i = 0; i < totalYears; i++) {
+      const yr = y0 + i;
+      const isWorking = yr <= leaveYear;
+      const monthsInYr = !isWorking ? 0 : (i === 0 ? Math.max(0, Math.round(y0Frac * 12)) : 12);
+      const addEmp = mEmp * monthsInYr;
+      const addSelf = mSelf * monthsInYr;
+      cumEmp += addEmp;
+      cumSelf += addSelf;
+
+      // 專戶每日結餘累計加權（第一年依入帳日期存放天數比例，新提繳依年中平均 0.5 權重）
+      const startBal = i === 0 ? bal * y0Frac : bal;
+      const avgWeightedBal = startBal + (addEmp + addSelf) * 0.5;
+      const officialRate = (i === 0 && r7.year1NegTest) ? -0.035 : ((r7.officialFundRate || 0) / 100);
+      const yrGain = Math.round(avgWeightedBal * officialRate);
+
+      // 單利最低保證收益累計（存放期間按兩年定存利率單利計算）
+      const principalBase = cumSettle + cumEmp + cumSelf;
+      const minYrSimple = Math.round((i === 0 ? (cumSettle * y0Frac + (addEmp + addSelf) * 0.5) : (principalBase - (addEmp + addSelf) * 0.5)) * ((r7.twoYrDepositRate || 1.7) / 100));
+      cumMinGuarantee += minYrSimple;
+
+      const prevTotal = bal + addEmp + addSelf;
+      bal = prevTotal + yrGain;
+      cumActualGain += yrGain;
+      const effRatePct = prevTotal > 0 ? ((yrGain / (i === 0 ? (r7.settleAmount + addEmp + addSelf) : prevTotal)) * 100).toFixed(2) : '0.00';
+
+      timeline.push({
+        yr, addEmp, addSelf,
+        officialPct: (officialRate * 100).toFixed(2),
+        effPct: effRatePct,
+        yrGain, cumActualGain, cumMinGuarantee, endBal: bal
+      });
+    }
+
+    const guaranteedFinalGain = Math.max(cumActualGain, cumMinGuarantee);
+    const guaranteeTriggered = cumMinGuarantee > cumActualGain;
+    const finalLaborPensionBal = cumSettle + cumEmp + cumSelf + guaranteedFinalGain;
+
+    // 自行投資對照（假設同等本金與月提繳按 selfInvestRate 複利）
+    let selfBal = Math.max(0, r7.settleAmount || 0);
+    for (let i = 0; i < totalYears; i++) {
+      const yr = y0 + i;
+      const isWorking = yr <= leaveYear;
+      const monthsInYr = !isWorking ? 0 : (i === 0 ? Math.max(0, Math.round(y0Frac * 12)) : 12);
+      const addM = (mEmp + mSelf) * monthsInYr;
+      const wBal = (i === 0 ? selfBal * y0Frac : selfBal) + addM * 0.5;
+      selfBal = selfBal + addM + Math.round(wBal * ((r7.selfInvestRate || 7) / 100));
+    }
+
+    const y1 = timeline[0] || { officialPct: '0', effPct: '0', yrGain: 0 };
+
+    return `
+      <div class="card">
+        <h2><span>💹 R07｜勞退基金收益分配（全額參與＋每日結餘權重＋單利最低保證）</span>${vBadge('已確認')}</h2>
+        <div class="s2-ok-box">
+          ⚖️ <b>三大已查證法規原則：</b>① 舊制結清金移入專戶後<b>100% 全額參與基金收益分配</b>（不限股票部位）；② 依「<b>實際入帳日期</b>」與每日結餘累計數占比分配，故第一年「個人有效報酬率」與「官方公告收益率」不同；③ 最低保證收益僅於請領時就<b>整個存放期間單利比較</b>，非每年保證正報酬。
+        </div>
+
+        <div class="s2-grid-3" style="margin-bottom:12px;">
+          <div class="fld">
+            <label>結清入帳本金（元）</label>
+            <input type="number" step="100000" value="${r7.settleAmount}" onchange="Stage2App.setR07('settleAmount', +this.value)">
+          </div>
+          <div class="fld">
+            <label>實際結清金入帳日期（計第一年存放期）</label>
+            <input type="date" value="${r7.settleDate}" onchange="Stage2App.setR07('settleDate', this.value)" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid rgba(255,255,255,0.14);background:#09101f;color:#fef08a;font-weight:800;">
+          </div>
+          <div class="fld">
+            <label><span>請領勞退專戶年齡</span><span class="val-tag">${r7.claimAge} 歲 (${claimYear}年)</span></label>
+            <input type="range" min="60" max="70" value="${r7.claimAge}" oninput="Stage2App.setR07('claimAge', +this.value)">
+          </div>
+          <div class="fld">
+            <label><span>假設官方公告基金收益率（情境假設）</span><span class="val-tag">${r7.officialFundRate}%</span></label>
+            <input type="range" min="-5" max="12" step="0.5" value="${r7.officialFundRate}" oninput="Stage2App.setR07('officialFundRate', +this.value)">
+          </div>
+          <div class="fld">
+            <label>銀行二年定存利率（單利最低保證 %）</label>
+            <input type="number" step="0.1" value="${r7.twoYrDepositRate}" onchange="Stage2App.setR07('twoYrDepositRate', +this.value)">
+          </div>
+          <div class="fld">
+            <label>自行投資預期年化報酬率（%）</label>
+            <input type="number" step="0.5" value="${r7.selfInvestRate}" onchange="Stage2App.setR07('selfInvestRate', +this.value)">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <label class="toggle-row" style="margin-top:0;"><input type="checkbox" ${r7.empContribOn ? 'checked' : ''} onchange="Stage2App.setR07('empContribOn', this.checked)">計入公司提繳 6% (${fmtExact(mEmp)}/月 至 ${p.leaveAge}歲)</label>
+          <label class="toggle-row" style="margin-top:0;"><input type="checkbox" ${r7.selfContribOn ? 'checked' : ''} onchange="Stage2App.setR07('selfContribOn', this.checked)">計入個人自提 6% (${fmtExact(mSelf)}/月 至 ${p.leaveAge}歲)</label>
+          <label class="toggle-row" style="margin-top:0;"><input type="checkbox" ${r7.year1NegTest ? 'checked' : ''} onchange="Stage2App.setR07('year1NegTest', this.checked)">模擬第 1 年金融負報酬 (-3.5%) 驗證非每年保證正報酬</label>
+        </div>
+
+        <div class="s2-grid-3" style="margin-bottom:12px;">
+          <div class="s2-kpi">
+            <div class="l">第 1 年 (${y0}) 存放 ${daysHeldY0} 天</div>
+            <div class="v" style="color:#7dd3fc;">${y1.effPct}% <span style="font-size:12px;color:#94a3b8;">(官方 ${y1.officialPct}%)</span></div>
+            <div class="s">第一年實際分配收益：${fmtMoney(y1.yrGain)}</div>
+          </div>
+          <div class="s2-kpi">
+            <div class="l">最低保證單利累積 vs 實際累積收益</div>
+            <div class="v" style="color:${guaranteeTriggered ? '#fde68a' : '#6ee7b7'};">${fmtMoney(guaranteedFinalGain)}</div>
+            <div class="s">實際 ${fmtMoney(cumActualGain)} ／ 定存單利下限 ${fmtMoney(cumMinGuarantee)} ${guaranteeTriggered ? '（✅ 啟動補差額！）' : ''}</div>
+          </div>
+          <div class="s2-kpi">
+            <div class="l">${r7.claimAge} 歲請領勞退專戶總額</div>
+            <div class="v" style="color:#fde68a;">${fmtMoney(finalLaborPensionBal)}</div>
+            <div class="s">結清 ${fmtMoney(cumSettle)} + 雇6% ${fmtMoney(cumEmp)} + 自6% ${fmtMoney(cumSelf)} + 收益 ${fmtMoney(guaranteedFinalGain)}</div>
+          </div>
+        </div>
+
+        <div class="s2-table-wrap" style="margin-bottom:14px;">
+          <table class="s2-table">
+            <thead>
+              <tr><th>比較項目</th><th class="st-ft">留在勞退新制專戶 (${r7.officialFundRate}%情境)</th><th class="st-pt">自行投資 (${r7.selfInvestRate}%情境)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>期末累積總額（${r7.claimAge} 歲）</td><td style="color:#6ee7b7;font-weight:900;">${fmtMoney(finalLaborPensionBal)}</td><td style="color:#7dd3fc;font-weight:900;">${fmtMoney(selfBal)}</td></tr>
+              <tr><td>本金組成明細</td><td style="white-space:normal;text-align:left;">結清 ${fmtMoney(cumSettle)}＋公司6% ${fmtMoney(cumEmp)}＋自提6% ${fmtMoney(cumSelf)}＋收益 ${fmtMoney(guaranteedFinalGain)}</td><td style="white-space:normal;text-align:left;">同等資金累積投資</td></tr>
+              <tr><td>流動性</td><td style="white-space:normal;text-align:left;">🔒 鎖定至滿 60 歲始得請領（避免中途花掉）</td><td style="white-space:normal;text-align:left;">🔓 隨時可變現動用（考驗紀律）</td></tr>
+              <tr><td>投資風險與最低保證</td><td style="white-space:normal;text-align:left;">✅ 政府代操＋請領時兩年定存單利最低保證（單年可負報酬）</td><td style="white-space:normal;text-align:left;">⚠️ 自負市場波動與虧損風險，無保本保證</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="s2-policy-details">
+          <summary>📅 展開逐年複利累積與最低保證試算明細（共 ${timeline.length} 年）</summary>
+          <div class="s2-table-wrap" style="margin-top:8px;">
+            <table class="s2-table">
+              <thead><tr><th>年度</th><th>公司+自提</th><th>官方收益率</th><th>個人有效報酬率</th><th>當年度分配收益</th><th>累計實際收益</th><th>單利最低保證</th><th>年底專戶餘額</th></tr></thead>
+              <tbody>
+                ${timeline.map(t => `
+                  <tr>
+                    <td>${t.yr}</td>
+                    <td>${fmtMoney(t.addEmp + t.addSelf)}</td>
+                    <td>${t.officialPct}%</td>
+                    <td>${t.effPct}%</td>
+                    <td style="color:${t.yrGain >= 0 ? '#6ee7b7' : '#fda4af'};">${fmtMoney(t.yrGain)}</td>
+                    <td>${fmtMoney(t.cumActualGain)}</td>
+                    <td>${fmtMoney(t.cumMinGuarantee)}</td>
+                    <td style="font-weight:800;">${fmtMoney(t.endBal)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        ${renderPolicyBox('R07')}
+      </div>
+    `;
+  }
+
   function renderPolicyPage() {
     const db = Stage2Policy.POLICY_DB;
     return `
@@ -949,6 +1137,7 @@
       ['R04', 'R04 死亡遺屬保障'],
       ['R05', 'R05 子女緊急指南'],
       ['R06', 'R06 綜合比較'],
+      ['R07', 'R07 勞退收益分配'],
       ['POLICY', '📚 政策知識庫']
     ];
     let bodyHtml = '';
@@ -958,6 +1147,7 @@
     else if (state.activeMod === 'R04') bodyHtml = renderR04();
     else if (state.activeMod === 'R05') bodyHtml = renderR05();
     else if (state.activeMod === 'R06') bodyHtml = renderR06();
+    else if (state.activeMod === 'R07') bodyHtml = renderR07();
     else bodyHtml = renderPolicyPage();
 
     host.innerHTML = `
@@ -1007,6 +1197,7 @@
     setR05(k, v) { state.r05[k] = v; saveState(); renderStage2(); },
     toggleR05Check(k, v) { state.r05.checks[k] = v; saveState(); renderStage2(); },
     setR06(k, v) { state.r06[k] = v; saveState(); renderStage2(); },
+    setR07(k, v) { state.r07[k] = v; saveState(); renderStage2(); },
     exportCSV() {
       const headers = ['策略名稱', '投保起訖', '月投保薪資', '每月保費', '累計保費', '新增勞保年資', '新增國保年資', '65歲每月新增年金', '65歲合計月領', '回本年數'];
       const lines = [headers.join(',')];
