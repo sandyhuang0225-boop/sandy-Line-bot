@@ -19,7 +19,9 @@
       laborYearsAtLeave: Number((window.RETIRE_CLOUD_CFG && window.RETIRE_CLOUD_CFG.laborYearsAtLeave) || 25),
       avg60: Number((window.RETIRE_CLOUD_CFG && window.RETIRE_CLOUD_CFG.avg60) || 45800),
       avg36: Number((window.RETIRE_CLOUD_CFG && window.RETIRE_CLOUD_CFG.avg36) || 45800),
-      childrenCount: Number((window.RETIRE_CLOUD_CFG && window.RETIRE_CLOUD_CFG.childrenCount) || 1)
+      childrenCount: Number((window.RETIRE_CLOUD_CFG && window.RETIRE_CLOUD_CFG.childrenCount) || 1),
+      newPensionBalance: 0,
+      inflationRate: 2.0
     },
     r01: [
       { id: 'np', name: '完全退休參加國保', cls: 'st-np', dot: 'dot-np', type: 'NP', startAge: 55, endAge: 65, salary: 19761, rate: 10.0, selfShare: 60, legal: '✅ 合法（無勞保自動納保）', legalOk: true },
@@ -103,7 +105,7 @@
   }
 
   function vBadge(status) {
-    if (status === '已核實') return '<span class="v-badge v-ok">已核實</span>';
+    if (status === '已確認' || status === '已核實') return '<span class="v-badge v-ok">已確認</span>';
     if (status === '情境假設') return '<span class="v-badge v-hyp">情境假設</span>';
     return '<span class="v-badge v-tbd">待確認</span>';
   }
@@ -153,10 +155,12 @@
                 <b style="color:#fde68a;">[${r.rule_id}] ${r.政策名稱}</b>
                 ${vBadge(r.驗證狀態)}
               </div>
-              <div style="color:#cbd5e1;margin-top:4px;"><b>適用：</b>${r.適用條件}</div>
+              <div style="color:#a7f3d0;margin-top:4px;"><b>法規依據：</b>${r.法規依據 || '—'}</div>
+              <div style="color:#cbd5e1;margin-top:3px;"><b>適用資格：</b>${r.適用條件}</div>
+              <div style="color:#fde68a;margin-top:3px;"><b>可否併領：</b>${r.可否併領 || r.互斥給付規則}</div>
               <div style="color:#7dd3fc;margin-top:3px;font-family:Consolas,monospace;"><b>公式：</b>${r.公式}</div>
               <div style="color:#fda4af;margin-top:3px;"><b>互斥／例外：</b>${r.互斥給付規則}；${r.例外條件}</div>
-              <div style="color:#94a3b8;margin-top:3px;">來源：${r.官方來源}｜生效：${r.生效日期}｜更新：${r.更新日期}</div>
+              <div style="color:#94a3b8;margin-top:3px;">官方來源：${r.官方來源}｜生效：${r.生效日期}｜最後更新：${r.更新日期}</div>
             </div>
           `).join('')}
         </div>
@@ -169,9 +173,15 @@
     return `
       <div class="card">
         <h2>
-          <span>👤 共用個人基本參數（R01–R06 即時連動）</span>
+          <span>👤 共用個人基本參數（v1.1・R01–R06 即時連動）</span>
           <button class="btn btn-ghost btn-sm" onclick="Stage2App.resetProfile()">↺ 恢復預設值</button>
         </h2>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:11.5px;">
+          <span class="badge gold">2028 年滿 55 歲</span>
+          <span class="badge">2033 年滿 60 歲</span>
+          <span class="badge green">2038 年滿 65 歲</span>
+          <span class="badge">勞保年資已逾 30 年（可自訂）</span>
+        </div>
         <div class="s2-profile-grid">
           <div class="fld">
             <label>出生日期</label>
@@ -204,6 +214,14 @@
           <div class="fld">
             <label>子女數（名）</label>
             <input type="number" value="${p.childrenCount}" min="0" max="10" onchange="Stage2App.setProf('childrenCount', +this.value)">
+          </div>
+          <div class="fld">
+            <label>勞退新制專戶剩餘金額（元）</label>
+            <input type="number" value="${p.newPensionBalance || 0}" step="50000" min="0" onchange="Stage2App.setProf('newPensionBalance', +this.value)">
+          </div>
+          <div class="fld">
+            <label>預估年通膨率（%）</label>
+            <input type="number" value="${p.inflationRate !== undefined ? p.inflationRate : 2.0}" step="0.2" min="0" max="10" onchange="Stage2App.setProf('inflationRate', +this.value)">
           </div>
         </div>
       </div>
@@ -257,6 +275,29 @@
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div style="font-size:13px;font-weight:800;color:#7dd3fc;margin-bottom:6px;">📅 兩階段路線比較：55～60 歲（2028–2033） vs 60～65 歲（2033–2038）</div>
+          <div class="s2-table-wrap">
+            <table class="s2-table">
+              <thead>
+                <tr><th>階段</th><th>方案 A：60 歲提前領勞保(-20%)</th><th>方案 B：65 歲領全額勞保（中間續保國保/勞保）</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>第一階段：55～60 歲<br>(2028～2033)</td>
+                  <td style="white-space:normal;text-align:left;">尚未達 60 歲，無法請領勞保老年年金；可參加國保（年費約 14,232 元）或合法受僱加保勞保。</td>
+                  <td style="white-space:normal;text-align:left;">同左，累積 5 年國保或勞保年資；若為國保，累計保費約 71,160 元，同時保有 55–59 歲國保/勞保失能與死亡保障。</td>
+                </tr>
+                <tr>
+                  <td>第二階段：60～65 歲<br>(2033～2038)</td>
+                  <td style="white-space:normal;text-align:left;color:#fda4af;"><b>60 歲起領勞保年金並退保！</b>此 5 年<b>不可再參加國保或勞保普通事故</b>，免繳保費，但亦無勞/國保失能或加保死亡給付。</td>
+                  <td style="white-space:normal;text-align:left;color:#6ee7b7;">繼續累積後 5 年國保（共 10 年）或勞保年資（共 45 年），65 歲起領全額勞保年金＋國保雙年金，且保有完整失能/死亡保障。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
         ${renderPolicyBox('R01')}
       </div>
@@ -476,6 +517,37 @@
             </tbody>
           </table>
         </div>
+
+        <div style="margin-top:14px;">
+          <div style="font-size:13px;font-weight:800;color:#fde68a;margin-bottom:6px;">⏱️ 三大年齡區間失能情境比較（55～59 歲 vs 60～64 歲 vs 65 歲以上）</div>
+          <div class="s2-table-wrap">
+            <table class="s2-table">
+              <thead>
+                <tr><th>比較項目</th><th>55～59 歲失能（未領老年）</th><th>60～64 歲失能（未領 vs 已提前領）</th><th>65 歲以上失能（通常已領老年）</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>老年與失能擇領限制</td>
+                  <td style="white-space:normal;text-align:left;">尚未領老年給付，可依法請領失能給付（一次金或年金）。</td>
+                  <td style="white-space:normal;text-align:left;"><b>關鍵分水嶺：</b>若尚未領老年給付，可請領失能；<b>若已在 60 歲提前領勞保老年年金，即不得再請領失能給付！</b></td>
+                  <td style="white-space:normal;text-align:left;color:#fda4af;">已領取老年給付退保後發生失能，<b>不可再請領勞保失能或國保身障年金</b>，僅續領原老年年金。</td>
+                </tr>
+                <tr>
+                  <td>勞保失能 / 國保身障</td>
+                  <td style="white-space:normal;text-align:left;">勞保失能年金約 ${fmtMoney(Math.max(4000, Math.round(p.avg60 * p.laborYearsAtLeave * 0.0155)))}/月（若仍加保）；國保身障年金至少 5,437 元/月。一次金日數「待確認」。</td>
+                  <td style="white-space:normal;text-align:left;">未領老年且仍加保者同左；若已 60 歲領老年年金者，只剩原 80% 減額老年年金（約 ${fmtMoney(Stage2Policy.calcLaborOldAnnuity(p.avg60, p.laborYearsAtLeave, 60).monthly)}/月）。</td>
+                  <td style="white-space:normal;text-align:left;">無新增失能/身障給付，以原領雙年金支應。</td>
+                </tr>
+                <tr>
+                  <td>長照支出與現金流缺口</td>
+                  <td style="white-space:normal;text-align:left;">照護 ${fmtMoney(r3.monthlyCareCost)}/月 − 可確認年金 − 長照補助（待確認）</td>
+                  <td style="white-space:normal;text-align:left;">照護 ${fmtMoney(r3.monthlyCareCost)}/月 − 年金 − 長照補助（待確認）</td>
+                  <td style="white-space:normal;text-align:left;">照護 ${fmtMoney(r3.monthlyCareCost)}/月 − 雙年金(${fmtMoney(Stage2Policy.calcLaborOldAnnuity(p.avg60, p.laborYearsAtLeave, 65).monthly + Stage2Policy.calcNpOldAnnuity(10, true).monthly)}/月) − 長照（待確認）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
         ${renderPolicyBox('R03')}
       </div>
     `;
@@ -532,12 +604,13 @@
       familyTotal = lifetimeAnnuityNP;
     }
 
-    const netAfterPrem = familyTotal - m.totalPrem;
+    const newPen = Math.max(0, p.newPensionBalance || 0);
+    const netAfterPrem = familyTotal + newPen - m.totalPrem;
     return {
-      m, lump, liAnnuity, npAnnuity,
+      m, lump, liAnnuity, npAnnuity, newPen,
       lifetimeAnnuity: lifetimeAnnuityLI + lifetimeAnnuityNP,
       lifetimeLump, funeral, oldDiff, npDeath, liSurvMonthly, npSurvMonthly,
-      familyTotal, netAfterPrem, survNote, statusBadge
+      familyTotal: familyTotal + newPen, netAfterPrem, survNote, statusBadge
     };
   }
 
@@ -590,10 +663,29 @@
               <tr><td>遺屬年金（月領参考・與差額金擇一）</td><td>${r4.eligibleChildren > 0 ? fmtMoney(res.liSurvMonthly) + ' / 月' : '0 元（子女不符未成年/在學條件）'}</td></tr>
               <tr><td>勞保喪葬津貼（5個月）</td><td>${fmtMoney(res.funeral)}</td></tr>
               <tr><td>國保死亡相關給付（喪葬 98,805）</td><td>${fmtMoney(res.npDeath)}</td></tr>
-              <tr><td style="color:#fde68a;">家庭累計總給付（依法不重複加總）</td><td style="color:#fde68a;font-weight:900;">${fmtMoney(res.familyTotal)}</td></tr>
+              <tr><td>勞退新制個人專戶剩餘金額（✅ 可完全併領）</td><td style="color:#7dd3fc;">${fmtMoney(res.newPen)}</td></tr>
+              <tr><td style="color:#fde68a;">家庭累計總給付（依法互斥不重複加總＋勞退專戶）</td><td style="color:#fde68a;font-weight:900;">${fmtMoney(res.familyTotal)}</td></tr>
               <tr><td style="color:#6ee7b7;">扣除退休後累計保費淨給付</td><td style="color:#6ee7b7;font-weight:900;">${fmtMoney(res.netAfterPrem)}</td></tr>
             </tbody>
           </table>
+        </div>
+
+        <div style="margin-top:14px;">
+          <div style="font-size:13px;font-weight:800;color:#ddd6fe;margin-bottom:6px;">⚖️ 四大死亡情境權益與互斥對照矩陣（不得直接全部加總）</div>
+          <div class="s2-table-wrap">
+            <table class="s2-table">
+              <thead>
+                <tr><th>給付項目／是否可併領</th><th>1. 勞保加保期間死亡</th><th>2. 國保加保期間死亡</th><th>3. 退保後未請領死亡</th><th>4. 已領勞保年金後死亡</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>勞保喪葬津貼（5個月）</td><td style="color:#6ee7b7;">✅ ${fmtMoney(state.profile.avg60 * 5)}（可併領）</td><td>0 元</td><td>0 元（已退保）</td><td>0 元（已退保）</td></tr>
+                <tr><td>勞保遺屬津貼(30個月) vs 年金</td><td style="color:#fde68a;">擇一：${fmtMoney(state.profile.avg60 * 30)} 或年金</td><td>無</td><td style="color:#fde68a;">依§63-1 擇領差額/年金</td><td style="color:#fde68a;">擇一：差額金或遺屬年金</td></tr>
+                <tr><td>國保喪葬給付（98,805元）</td><td>0 元</td><td style="color:#6ee7b7;">✅ 98,805 元（可併國保年金）</td><td>0 元（非國保加保中）</td><td>0 元</td></tr>
+                <tr><td>國保遺屬年金</td><td>與勞保遺屬年金互斥擇一</td><td>✅ 至少 4,049 元/月</td><td>曾有國保年資者擇一</td><td>與勞保互斥擇一</td></tr>
+                <tr><td>勞退新制專戶剩餘金額</td><td style="color:#7dd3fc;">✅ 100% 領回（可併領）</td><td style="color:#7dd3fc;">✅ 100% 領回（可併領）</td><td style="color:#7dd3fc;">✅ 100% 領回（可併領）</td><td style="color:#7dd3fc;">✅ 100% 領回（可併領）</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
         ${renderPolicyBox('R04')}
       </div>
@@ -668,12 +760,21 @@
       ['incapacity', '🧠 失去意思能力'],
       ['death', '🕊️ 死亡處理']
     ];
+    const stepsMap = {
+      critical: 'Step 1 請主治醫師開立重大傷病卡申請書（由醫院代辦） → Step 2 出院後備齊住院診斷書向勞保局申請傷病給付 → Step 3 同步送件商業醫療險理賠',
+      disability: 'Step 1 先撥打 1966 申請長照評估 → Step 2 請醫師開立失能診斷書並確認「是否已領老年給付」再送勞保局 → Step 3 申請身心障礙證明與福利補助',
+      incapacity: 'Step 1 確認媽媽是否已預立「意定監護公證」 → Step 2 向法院家事庭聲請監護生效／法定監護宣告 → Step 3 持法院裁定書辦理銀行證券帳戶醫療費動支與 1966 長照',
+      death: 'Step 1 取得死亡證明書並於 30 日內辦妥戶政死亡登記 → Step 2 向勞保局擇優申請勞/國保死亡給付＋勞退新制專戶餘額 → Step 3 死亡日起 6 個月內向國稅局申報遺產稅並辦理銀行/不動產繼承'
+    };
     return `
       <div class="card">
         <h2>
-          <span>👨‍👩‍👧 R05｜子女緊急因應指南（子女緊急操作手冊）</span>
+          <span>👨‍👩‍👧 R05｜子女緊急因應指南 v1.1（子女緊急操作手冊）</span>
           <button class="btn btn-gold btn-sm no-print" onclick="window.print()">🖨️ 列印指南給子女</button>
         </h2>
+        <div class="s2-ok-box" style="margin-bottom:10px;">
+          📋 <b>建議申請順序：</b>${stepsMap[r5.eventType] || stepsMap.critical}
+        </div>
         <div class="s2-subnav no-print">
           ${tabs.map(([k, lbl]) => `<button class="s2-pill ${r5.eventType === k ? 'active' : ''}" onclick="Stage2App.setR05('eventType', '${k}')">${lbl}</button>`).join('')}
         </div>
@@ -747,7 +848,13 @@
         familyTotal = null; // 失能情境涉及待確認級距
       }
 
-      return { st, m, li, np, dualMonthly, personalCum, childCanClaim, familyTotal };
+      const yrsForInf = Math.max(0, (r6.scenario === 'longlife' ? r6.longLifeAge : (r6.scenario === 'early_death' ? r6.earlyDeathAge : 75)) - p.leaveAge);
+      const infRate = Math.max(0, (p.inflationRate !== undefined ? p.inflationRate : 2.0) / 100);
+      const infFactor = Math.pow(1 + infRate, yrsForInf);
+      const realPowerMonthly = Math.round(dualMonthly / Math.pow(1 + infRate, Math.max(0, claimAge - p.leaveAge)));
+      const realPowerTotal = familyTotal === null ? null : Math.round(familyTotal / infFactor);
+
+      return { st, m, li, np, dualMonthly, personalCum, childCanClaim, familyTotal, realPowerMonthly, realPowerTotal };
     });
 
     return `
@@ -793,7 +900,9 @@
               <tr><td>失能保障</td>${rows.map(r => `<td style="font-size:11.5px;">${r.st.type === 'NP' ? '國保身障年金 (細項待確認)' : '勞保失能一次金/年金 (細項待確認)'}</td>`).join('')}</tr>
               <tr><td>死亡保障</td>${rows.map(r => `<td style="font-size:11.5px;">${r.st.type === 'NP' ? '國保喪葬9.88萬+遺屬' : '勞保喪葬5月+差額/遺屬'}</td>`).join('')}</tr>
               <tr><td>子女可請領金額</td>${rows.map(r => `<td>${r.familyTotal === null ? '待確認' : fmtMoney(r.childCanClaim)}</td>`).join('')}</tr>
-              <tr><td style="color:#fde68a;">家庭總給付</td>${rows.map(r => `<td style="color:#fde68a;font-weight:900;">${r.familyTotal === null ? '待確認' : fmtMoney(r.familyTotal)}</td>`).join('')}</tr>
+              <tr><td style="color:#fde68a;">家庭總給付（名目）</td>${rows.map(r => `<td style="color:#fde68a;font-weight:900;">${r.familyTotal === null ? '待確認' : fmtMoney(r.familyTotal)}</td>`).join('')}</tr>
+              <tr><td style="color:#7dd3fc;">通膨調整後起領月實質購買力(${p.inflationRate ?? 2}%)</td>${rows.map(r => `<td style="color:#7dd3fc;font-weight:800;">${fmtMoney(r.realPowerMonthly)}/月</td>`).join('')}</tr>
+              <tr><td style="color:#c4b5fd;">通膨調整後總給付購買力</td>${rows.map(r => `<td style="color:#c4b5fd;font-weight:800;">${r.realPowerTotal === null ? '待確認' : fmtMoney(r.realPowerTotal)}</td>`).join('')}</tr>
             </tbody>
           </table>
         </div>
