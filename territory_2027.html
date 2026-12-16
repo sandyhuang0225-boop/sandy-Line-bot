@@ -78,15 +78,15 @@
   }
   .wrap { max-width: 760px; margin: 0 auto; padding: 12px 12px 24px; }
 
-  /* Bottom Navigation */
+  /* Bottom Navigation (5 tabs) */
   .bnav {
     position: fixed;
     bottom: 0; left: 0; right: 0;
-    background: rgba(255,255,255,0.96);
+    background: rgba(255,255,255,0.97);
     backdrop-filter: blur(10px);
     border-top: 1px solid var(--line);
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     z-index: 90;
     padding-bottom: env(safe-area-inset-bottom);
     box-shadow: 0 -2px 12px rgba(15,23,42,0.06);
@@ -94,19 +94,71 @@
   .bnav button {
     background: none;
     border: none;
-    padding: 8px 4px 7px;
-    font-size: 0.72rem;
-    font-weight: 700;
+    padding: 7px 2px 6px;
+    font-size: 0.69rem;
+    font-weight: 800;
     color: var(--muted);
     cursor: pointer;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 2px;
+    min-width: 0;
   }
-  .bnav button .ico { font-size: 1.15rem; line-height: 1.1; }
+  .bnav button .ico { font-size: 1.12rem; line-height: 1.1; }
   .bnav button.active { color: var(--brand2); }
   .bnav button.active .ico { transform: scale(1.08); }
+
+  /* Active Patient Calculator Styles */
+  .active-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: linear-gradient(135deg, #FDF2F8 0%, #FCE7F3 100%);
+    color: #9D174D; border: 1px solid #F9A8D4;
+    font-size: 0.75rem; font-weight: 900; padding: 3px 9px; border-radius: 999px;
+    margin-top: 4px;
+  }
+  .hosp-calc-box {
+    background: linear-gradient(135deg, #F5F3FF 0%, #FDF2F8 100%);
+    border: 1px solid #DDD6FE;
+    border-radius: 11px;
+    padding: 9px 10px;
+    margin-top: 9px;
+  }
+  .hosp-calc-box h5 {
+    margin: 0 0 6px; font-size: 0.79rem; color: #6D28D9; font-weight: 900;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;
+  }
+  .calc-card {
+    background: var(--card); border-radius: 15px; border: 1px solid var(--line);
+    padding: 14px; margin-bottom: 13px; box-shadow: 0 2px 6px rgba(15,23,42,0.04);
+  }
+  .calc-card h3 {
+    margin: 0 0 8px; font-size: 0.96rem; font-weight: 900; color: var(--ink);
+  }
+  .res-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px;
+  }
+  .res-box {
+    background: #F8FAFC; border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px;
+  }
+  .res-box.hi {
+    background: linear-gradient(135deg, #FFF1F2 0%, #FCE7F3 100%);
+    border-color: #F9A8D4;
+  }
+  .res-lbl { font-size: 0.7rem; color: var(--muted); font-weight: 700; }
+  .res-num { font-size: 1.22rem; font-weight: 900; color: var(--brand2); margin-top: 2px; }
+  .res-sub { font-size: 0.7rem; color: #475569; margin-top: 2px; }
+  .hosp-sum-tbl {
+    width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 8px;
+  }
+  .hosp-sum-tbl th, .hosp-sum-tbl td {
+    border-bottom: 1px solid var(--line); padding: 7px 4px; text-align: left; vertical-align: middle;
+  }
+  .hosp-sum-tbl th { font-size: 0.71rem; color: var(--muted); font-weight: 800; background: #F8FAFC; }
+  .hosp-sum-tbl input {
+    width: 72px; padding: 5px 6px; border: 1px solid #CBD5E1; border-radius: 7px;
+    font-size: 0.82rem; font-weight: 800; text-align: right; font-family: inherit;
+  }
 
   .tab-pane { display: none; }
   .tab-pane.active { display: block; }
@@ -483,6 +535,111 @@
     </div>
   </div>
 
+  <!-- TAB 5: ACTIVE PATIENT & TARGET CALCULATOR -->
+  <div id="tab-calc" class="tab-pane">
+    <div class="route-tip" style="margin-bottom:11px">
+      <strong>💊 Kisqali 115/12/1 擴大給付不降價基準（健保碼 BC27320100｜1,045 元/顆）</strong>
+      • <b>3 顆（600mg，mBC 標準）：</b>63 顆/療程 ＝ <b>65,835 元</b>（滿 13 療程 85.6 萬/年；實務 12 療程 79.0 萬/年）<br>
+      • <b>2 顆（400mg，eBC 標準／mBC 減量）：</b>42 顆/療程 ＝ <b>43,890 元</b>（滿 13 療程 57.1 萬/年；實務 12 療程 52.7 萬/年）
+    </div>
+
+    <!-- Parameter Bar -->
+    <div class="calc-card">
+      <h3>⚙️ 試算基準參數（可依公司認列淨價或劑量比例微調）</h3>
+      <div class="intel-grid">
+        <div>
+          <label>單顆認列價（元｜健保價 1045）</label>
+          <input type="number" id="cUnitPrice" value="1045" step="5" oninput="updateCalcParams()">
+        </div>
+        <div>
+          <label>穩定病患年領療程數（滿年=13）</label>
+          <select id="cCyclesPerYr" onchange="updateCalcParams()">
+            <option value="13">13.0 療程（完全不延遲理論值）</option>
+            <option value="12" selected>12.0 療程（實務常見：偶延遲1週）</option>
+            <option value="11.5">11.5 療程（保守估計含停藥緩衝）</option>
+            <option value="11">11.0 療程（高減量/延遲保守值）</option>
+          </select>
+        </div>
+      </div>
+      <div style="margin-top:8px">
+        <div style="display:flex;justify-content:space-between;font-size:0.74rem;font-weight:800;color:#475569">
+          <span>劑量結構：<b id="lblMix600" style="color:var(--onc)">600mg (3顆) 65%</b></span>
+          <span><b id="lblMix400" style="color:var(--surg)">400mg (2顆/eBC) 35%</b></span>
+        </div>
+        <input type="range" id="cMix600" min="0" max="100" step="5" value="65" style="width:100%;accent-color:var(--brand2);margin-top:4px" oninput="updateCalcParams()">
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
+          <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setMixPreset(75)">偏晚期 mBC (75/25)</button>
+          <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setMixPreset(65)">目前綜合 (65/35)</button>
+          <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setMixPreset(40)">eBC 放量期 (40/60)</button>
+          <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setMixPreset(0)">純 eBC 400mg (0/100)</button>
+        </div>
+      </div>
+      <div id="cAvgPerPtBanner" style="margin-top:8px;font-size:0.77rem;background:#F8FAFC;padding:7px 9px;border-radius:8px;color:#334155"></div>
+    </div>
+
+    <!-- Mode 1: Quick Revenue <-> Active Patients -->
+    <div class="calc-card">
+      <h3>① 業績 ➔ 反推當月 Active 用藥病人數</h3>
+      <div class="intel-grid">
+        <div>
+          <label>輸入金額單位</label>
+          <select id="cRevMode" onchange="runQuickCalc()">
+            <option value="year" selected>全年業績（萬元 / 年）</option>
+            <option value="month">單月業績（萬元 / 月）</option>
+          </select>
+        </div>
+        <div>
+          <label>輸入業績金額（萬元）</label>
+          <input type="number" id="cRevInput" value="2500" step="10" oninput="runQuickCalc()">
+        </div>
+      </div>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">
+        <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setQuickRev('year',2500)">2,500萬/年</button>
+        <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setQuickRev('year',3000)">3,000萬/年</button>
+        <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setQuickRev('year',800)">單院 800萬/年</button>
+        <button class="chip" style="font-size:0.7rem;padding:3px 8px" onclick="setQuickRev('month',50)">單院 50萬/月</button>
+      </div>
+      <div class="res-grid" id="cQuickRes"></div>
+    </div>
+
+    <!-- Mode 2: Per-Hospital Active Breakdown (Synced with Six Hospital Cards!) -->
+    <div class="calc-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
+        <h3 style="margin:0">② 六院各院業績 ＆ Active 病患分佈表</h3>
+        <span style="font-size:0.7rem;color:var(--brand2);font-weight:800">🔄 與「六院攻略」自動同步</span>
+      </div>
+      <div style="font-size:0.74rem;color:var(--muted);margin-top:3px">
+        填入交接拿到的各院年業績（或月業績），立即算出該院目前有幾位 Active 用藥病患，以及佔該院新發乳癌池的比例：
+      </div>
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center">
+        <span style="font-size:0.74rem;font-weight:700">填表單位：</span>
+        <select id="cTblUnit" style="padding:4px 8px;border-radius:7px;border:1px solid #CBD5E1;font-size:0.76rem;font-weight:700" onchange="changeTblUnit(this.value)">
+          <option value="year" selected>各院「年業績（萬元）」</option>
+          <option value="month">各院「月業績（萬元）」</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="hosp-sum-tbl" id="hospCalcTable"></table>
+      </div>
+    </div>
+
+    <!-- Mode 3: 2027 Target Gap -> New eBC / mBC Patients Needed -->
+    <div class="calc-card">
+      <h3>③ 2027 目標成長差距 ➔ 需要新收幾位 eBC / mBC 病人？</h3>
+      <div class="intel-grid">
+        <div>
+          <label>2026 基期年業績（萬元）</label>
+          <input type="number" id="cBaseRev" value="2500" step="50" oninput="runGapCalc()">
+        </div>
+        <div>
+          <label>2027 目標年業績（萬元）</label>
+          <input type="number" id="cTargetRev" value="3100" step="50" oninput="runGapCalc()">
+        </div>
+      </div>
+      <div id="cGapRes" style="margin-top:10px"></div>
+    </div>
+  </div>
+
   <!-- TAB 4: Q1 CHECKLIST -->
   <div id="tab-check" class="tab-pane">
     <div class="plan-card">
@@ -505,10 +662,11 @@
 
 <!-- Bottom Nav -->
 <nav class="bnav">
-  <button class="active" onclick="switchTab('clinic', this)"><span class="ico">📅</span><span>門診雷達</span></button>
-  <button onclick="switchTab('strategy', this)"><span class="ico">🎯</span><span>六院攻略</span></button>
-  <button onclick="switchTab('weekly', this)"><span class="ico">🗺️</span><span>黃金動線</span></button>
-  <button onclick="switchTab('check', this)"><span class="ico">✅</span><span>開年摸底</span></button>
+  <button class="active" onclick="switchTab('clinic', this)"><span class="ico">📅</span><span>門診</span></button>
+  <button onclick="switchTab('strategy', this)"><span class="ico">🎯</span><span>六院</span></button>
+  <button onclick="switchTab('calc', this)"><span class="ico">🧮</span><span>病患試算</span></button>
+  <button onclick="switchTab('weekly', this)"><span class="ico">🗺️</span><span>動線</span></button>
+  <button onclick="switchTab('check', this)"><span class="ico">✅</span><span>摸底</span></button>
 </nav>
 
 <!-- Edit Doctor Schedule & Note Modal -->
@@ -554,6 +712,7 @@ const HOSPITALS = [
     tierLabel: "🔥 S 級第一大票倉",
     allCancer: "1,554 例 / 年（5年成長50%）",
     bcEst: "約 210–250 例 / 年",
+    bcMid: 230,
     stars: "⭐⭐⭐⭐⭐",
     groupName: "財團法人勇源輔大乳癌基金會",
     caseMgr: "癌症資源中心 / 乳外專責個管師",
@@ -577,6 +736,7 @@ const HOSPITALS = [
     tierLabel: "🔥 S 級宜蘭霸主",
     allCancer: "1,311 例 / 年",
     bcEst: "官方公佈 >200 例 / 年",
+    bcMid: 210,
     stars: "⭐⭐⭐⭐⭐",
     groupName: "宜蘭縣蘭花婦女關懷協會 ＋ 院內「愛波圈」群組",
     caseMgr: "徐可親、魏秀娟 個管師（分機 3209、3210）",
@@ -600,6 +760,7 @@ const HOSPITALS = [
     tierLabel: "⭐ A 級核心主力",
     allCancer: "919 例 / 年",
     bcEst: "約 125–150 例 / 年",
+    bcMid: 138,
     stars: "⭐⭐⭐⭐☆",
     groupName: "院內乳癌病友專屬 LINE 群組 ＋ 年終病友頒獎講座",
     caseMgr: "復興大樓 7F 癌症中心（廖緯翎等個管師團隊）",
@@ -623,6 +784,7 @@ const HOSPITALS = [
     tierLabel: "⭐ A 級學術招牌",
     allCancer: "820 例 / 年",
     bcEst: "約 115–145 例 / 年",
+    bcMid: 130,
     stars: "⭐⭐⭐⭐☆",
     groupName: "陽明互勵聯誼會（TBCA 會員，門診有病友志工駐點）",
     caseMgr: "乳病中心個管師 / 專師王珮如",
@@ -645,6 +807,7 @@ const HOSPITALS = [
     tierLabel: "🎯 B 級高投報精兵",
     allCancer: "574 例 / 年",
     bcEst: "約 75–95 例 / 年",
+    bcMid: 85,
     stars: "⭐⭐⭐☆",
     groupName: "癌症中心個管師一對一 ＋ 串聯乳癌防治基金會手冊",
     caseMgr: "癌症中心專責個管師（分機 2058）",
@@ -667,6 +830,7 @@ const HOSPITALS = [
     tierLabel: "🎯 B 級順路帶",
     allCancer: "487 例 / 年",
     bcEst: "約 55–75 例 / 年",
+    bcMid: 65,
     stars: "⭐⭐⭐",
     groupName: "M6 腫瘤病房「防癌俱樂部」（註：聖母開懷聯誼會是台東聖母，勿混淆！）",
     caseMgr: "癌症資源中心乳癌個管師",
@@ -762,9 +926,18 @@ let editingDocId = null;
 function loadState() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (!parsed.calc) parsed.calc = { unitPrice: 1045, cyclesPerYr: 12, mix600: 65, tblUnit: "year", hospRev: {} };
+      return parsed;
+    }
   } catch (e) {}
-  return { docOverrides: {}, hospIntel: {}, checks: {} };
+  return {
+    docOverrides: {},
+    hospIntel: {},
+    checks: {},
+    calc: { unitPrice: 1045, cyclesPerYr: 12, mix600: 65, tblUnit: "year", hospRev: {} }
+  };
 }
 function saveState() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
@@ -923,13 +1096,32 @@ function renderHospCards() {
     const hDocs = docs.filter(d => d.hosp === h.id);
     const surgNames = hDocs.filter(d => d.dept === "surg").map(d => (d.star ? "★" : "") + d.name).join("、");
     const oncNames = hDocs.filter(d => d.dept === "onc").map(d => (d.star ? "★" : "") + d.name).join("、");
+    const hEst = calcHospitalActive(h.id);
     html += `<div class="hosp-card">
       <div class="hosp-top">
         <div>
           <span class="b-route ${h.route}">${h.routeLabel}｜代碼 ${h.code}</span>
           <div class="hosp-title">${h.name}</div>
+          <div class="active-badge" id="hBadge_${h.id}">${hEst.badgeText}</div>
         </div>
         <span class="tier-pill tier-${h.tier}">${h.tierLabel}</span>
+      </div>
+
+      <div class="hosp-calc-box">
+        <h5>
+          <span>🧮 該院業績 ↔ Active 用藥病患即時換算</span>
+          <button class="chip" style="font-size:0.68rem;padding:2px 8px" onclick="switchTabByName('calc')">開啟完整試算表 ➔</button>
+        </h5>
+        <div class="intel-grid">
+          <div>
+            <label>輸入${state.calc.tblUnit === 'month' ? '月業績（萬元/月）' : '年業績（萬元/年）'}</label>
+            <input type="number" step="5" placeholder="輸入萬元，如 ${h.tier==='S'?'800':'300'}" value="${hEst.rawVal}" oninput="onCardRevInput('${h.id}', this.value)">
+          </div>
+          <div>
+            <label>推估當月 Active 用藥人數</label>
+            <div id="hCalcDetail_${h.id}" style="font-size:0.8rem;font-weight:800;color:#9D174D;padding-top:3px">${hEst.detailText}</div>
+          </div>
+        </div>
       </div>
 
       <div class="kpi-grid">
@@ -1066,10 +1258,14 @@ function shareHospNhi(hId, shortName) {
 
 function exportBackup() {
   const docs = getDoctors().filter(d => d.customNote);
-  let lines = ["【2027 六院作戰儀表板 備忘匯出】"];
+  let lines = ["【2027 六院作戰儀表板 備忘＆Active病患匯出】"];
   HOSPITALS.forEach(h => {
-    const i = state.hospIntel[h.id];
-    if (i) lines.push(`• ${h.short}：進藥=${i.drugStatus||'待確認'}｜eBC流向=${i.flow||'待摸底'}｜MDT/備忘=${i.mdtDay||'-'}`);
+    const i = state.hospIntel[h.id] || {};
+    const est = calcHospitalActive(h.id);
+    const revStr = est.yrWan > 0 ? `年約${est.yrWan.toFixed(0)}萬(Active≈${est.active.toFixed(1)}人)` : "未填業績";
+    if (est.yrWan > 0 || i.drugStatus || i.flow || i.mdtDay) {
+      lines.push(`• ${h.short}：${revStr}｜進藥=${i.drugStatus||'待確認'}｜eBC流向=${i.flow||'待摸底'}｜MDT/備忘=${i.mdtDay||'-'}`);
+    }
   });
   docs.forEach(d => lines.push(`• ${getHosp(d.hosp).short} ${d.name}：${d.customNote}`));
   const out = lines.join("\n");
@@ -1082,9 +1278,270 @@ function exportBackup() {
 function resetAllCustom() {
   if (confirm("確定要重設所有自行修改的門診時段與打勾紀錄嗎？")) {
     localStorage.removeItem(LS_KEY);
-    state = { docOverrides: {}, hospIntel: {}, checks: {} };
-    renderClinicTab(); renderHospCards(); renderChecklist();
+    state = loadState();
+    renderClinicTab(); renderHospCards(); renderChecklist(); initCalcTab();
   }
+}
+
+function switchTabByName(name) {
+  const map = { clinic: 0, strategy: 1, calc: 2, weekly: 3, check: 4 };
+  const btns = document.querySelectorAll(".bnav button");
+  switchTab(name, btns[map[name]]);
+}
+
+// ==================== ACTIVE PATIENT & TARGET CALCULATOR ====================
+function getCalcMetrics() {
+  const price = Number(state.calc.unitPrice) || 1045;
+  const cyc = Number(state.calc.cyclesPerYr) || 12;
+  const w600 = (Number(state.calc.mix600) ?? 65) / 100;
+  const w400 = 1 - w600;
+  const cyc600Wan = (63 * price) / 10000; // 6.5835 萬 / 28d cycle
+  const cyc400Wan = (42 * price) / 10000; // 4.3890 萬 / 28d cycle
+  const yr600Wan = cyc600Wan * cyc;       // e.g. 79.00 萬 / yr at 12 cycles
+  const yr400Wan = cyc400Wan * cyc;       // e.g. 52.67 萬 / yr at 12 cycles
+  const weightedYrWan = w600 * yr600Wan + w400 * yr400Wan;
+  const weightedMoWan = weightedYrWan / 12;
+  return { price, cyc, w600, w400, cyc600Wan, cyc400Wan, yr600Wan, yr400Wan, weightedYrWan, weightedMoWan };
+}
+
+function calcHospitalActive(hId) {
+  const m = getCalcMetrics();
+  const raw = state.calc.hospRev && state.calc.hospRev[hId] !== undefined ? state.calc.hospRev[hId] : "";
+  const num = parseFloat(raw);
+  if (!num || num <= 0) {
+    return {
+      rawVal: "",
+      yrWan: 0,
+      active: 0,
+      badgeText: "💊 輸入業績即可換算該院 Active 用藥人數",
+      detailText: "尚未填入業績"
+    };
+  }
+  const yrWan = state.calc.tblUnit === "month" ? num * 12 : num;
+  const active = yrWan / m.weightedYrWan;
+  const eq600 = yrWan / m.yr600Wan;
+  const eq400 = yrWan / m.yr400Wan;
+  return {
+    rawVal: raw,
+    yrWan,
+    active,
+    badgeText: `💊 推估 Active 用藥中：約 ${active.toFixed(1)} 位 / 月`,
+    detailText: `約 ${active.toFixed(1)} 人/月（純3顆=${eq600.toFixed(1)}人｜純2顆=${eq400.toFixed(1)}人）`
+  };
+}
+
+function onCardRevInput(hId, val) {
+  if (!state.calc.hospRev) state.calc.hospRev = {};
+  state.calc.hospRev[hId] = val;
+  saveState();
+  const hEst = calcHospitalActive(hId);
+  const b = document.getElementById("hBadge_" + hId);
+  const d = document.getElementById("hCalcDetail_" + hId);
+  if (b) b.textContent = hEst.badgeText;
+  if (d) d.textContent = hEst.detailText;
+  renderHospCalcTable();
+}
+
+function initCalcTab() {
+  document.getElementById("cUnitPrice").value = state.calc.unitPrice || 1045;
+  document.getElementById("cCyclesPerYr").value = String(state.calc.cyclesPerYr || 12);
+  document.getElementById("cMix600").value = state.calc.mix600 ?? 65;
+  document.getElementById("cTblUnit").value = state.calc.tblUnit || "year";
+  refreshAllCalcViews();
+}
+
+function setMixPreset(v) {
+  document.getElementById("cMix600").value = v;
+  updateCalcParams();
+}
+
+function updateCalcParams() {
+  state.calc.unitPrice = Number(document.getElementById("cUnitPrice").value) || 1045;
+  state.calc.cyclesPerYr = Number(document.getElementById("cCyclesPerYr").value) || 12;
+  state.calc.mix600 = Number(document.getElementById("cMix600").value);
+  saveState();
+  refreshAllCalcViews();
+  renderHospCards();
+}
+
+function refreshAllCalcViews() {
+  const m = getCalcMetrics();
+  const p600 = Math.round(m.w600 * 100);
+  const p400 = 100 - p600;
+  document.getElementById("lblMix600").textContent = `600mg (3顆) ${p600}%`;
+  document.getElementById("lblMix400").textContent = `400mg (2顆/eBC) ${p400}%`;
+  document.getElementById("cAvgPerPtBanner").innerHTML =
+    `📌 當前基準：<b>1 位全年穩定在途病患（1 人年）</b>平均貢獻 <b>${m.weightedYrWan.toFixed(1)} 萬/年</b>（約 <b>${m.weightedMoWan.toFixed(2)} 萬/月</b>）<br>` +
+    `<span style="color:#64748B">• 純 600mg (3顆×21天)：${m.cyc600Wan.toFixed(2)} 萬/療程 ➔ ${m.yr600Wan.toFixed(1)} 萬/年｜• 純 400mg (2顆 eBC)：${m.cyc400Wan.toFixed(2)} 萬/療程 ➔ ${m.yr400Wan.toFixed(1)} 萬/年</span>`;
+  runQuickCalc();
+  renderHospCalcTable();
+  runGapCalc();
+}
+
+function setQuickRev(mode, val) {
+  document.getElementById("cRevMode").value = mode;
+  document.getElementById("cRevInput").value = val;
+  runQuickCalc();
+}
+
+function runQuickCalc() {
+  const m = getCalcMetrics();
+  const mode = document.getElementById("cRevMode").value;
+  const val = parseFloat(document.getElementById("cRevInput").value) || 0;
+  const yrWan = mode === "month" ? val * 12 : val;
+  const moWan = yrWan / 12;
+
+  const activeAvg = yrWan / m.weightedYrWan;
+  const activeAll600 = yrWan / m.yr600Wan;
+  const activeAll400 = yrWan / m.yr400Wan;
+  const uniqueYrLow = Math.round(activeAvg * 1.35);
+  const uniqueYrHigh = Math.round(activeAvg * 1.65);
+  const monthlyTabs = Math.round((moWan * 10000) / m.price);
+
+  document.getElementById("cQuickRes").innerHTML = `
+    <div class="res-box hi">
+      <div class="res-lbl">💊 當月穩定領藥 Active 人數</div>
+      <div class="res-num">${activeAvg.toFixed(1)} <span style="font-size:0.8rem">人/月</span></div>
+      <div class="res-sub">平均每月業績 ${moWan.toFixed(1)} 萬</div>
+    </div>
+    <div class="res-box">
+      <div class="res-lbl">👥 全年累計曾用藥總人頭</div>
+      <div class="res-num" style="color:#1E293B">${uniqueYrLow}–${uniqueYrHigh} <span style="font-size:0.8rem">人/年</span></div>
+      <div class="res-sub">含年中新上車＆到期下車周轉</div>
+    </div>
+    <div class="res-box">
+      <div class="res-lbl">若 100% 為 600mg (3顆)</div>
+      <div class="res-num" style="color:var(--onc);font-size:1.05rem">${activeAll600.toFixed(1)} 人/月</div>
+      <div class="res-sub">每人每年約 ${m.yr600Wan.toFixed(1)} 萬</div>
+    </div>
+    <div class="res-box">
+      <div class="res-lbl">若 100% 為 400mg (2顆 eBC)</div>
+      <div class="res-num" style="color:var(--surg);font-size:1.05rem">${activeAll400.toFixed(1)} 人/月</div>
+      <div class="res-sub">每人每年約 ${m.yr400Wan.toFixed(1)} 萬｜月銷約 ${monthlyTabs.toLocaleString()} 顆</div>
+    </div>
+  `;
+}
+
+function changeTblUnit(u) {
+  state.calc.tblUnit = u;
+  saveState();
+  renderHospCalcTable();
+  renderHospCards();
+}
+
+function onTableRevInput(hId, val) {
+  if (!state.calc.hospRev) state.calc.hospRev = {};
+  state.calc.hospRev[hId] = val;
+  saveState();
+  renderHospCalcTable(hId);
+  const hEst = calcHospitalActive(hId);
+  const b = document.getElementById("hBadge_" + hId);
+  const d = document.getElementById("hCalcDetail_" + hId);
+  if (b) b.textContent = hEst.badgeText;
+  if (d) d.textContent = hEst.detailText;
+}
+
+function renderHospCalcTable(skipInputId) {
+  const m = getCalcMetrics();
+  const isMo = state.calc.tblUnit === "month";
+  let sumYr = 0;
+  let sumActive = 0;
+  let sumHrPool = 0;
+
+  let rowsHtml = "";
+  for (const h of HOSPITALS) {
+    const raw = (state.calc.hospRev && state.calc.hospRev[h.id] !== undefined) ? state.calc.hospRev[h.id] : "";
+    const num = parseFloat(raw) || 0;
+    const yrWan = isMo ? num * 12 : num;
+    const active = yrWan / m.weightedYrWan;
+    const hrPool = Math.round((h.bcMid || 100) * 0.7); // ~70% HR+/HER2-
+    sumYr += yrWan;
+    sumActive += active;
+    sumHrPool += hrPool;
+    const shareNote = yrWan > 0 ? `約 ${(active / hrPool * 100).toFixed(0)}% 新發HR+池` : `HR+年新發≈${hrPool}人`;
+    rowsHtml += `<tr>
+      <td><b>${h.short}</b><br><span style="font-size:0.68rem;color:var(--muted)">乳癌年約 ${h.bcMid} 例</span></td>
+      <td><input type="number" id="tblIn_${h.id}" step="5" placeholder="0" value="${raw}" oninput="onTableRevInput('${h.id}', this.value)"></td>
+      <td><b style="color:var(--brand2);font-size:0.9rem">${yrWan > 0 ? active.toFixed(1) + ' 人' : '-'}</b><br><span style="font-size:0.67rem;color:#64748B">${shareNote}</span></td>
+    </tr>`;
+  }
+
+  const tbl = document.getElementById("hospCalcTable");
+  if (skipInputId && document.getElementById("tblIn_" + skipInputId)) {
+    // Update totals & sibling cells without losing cursor focus
+    HOSPITALS.forEach(h => {
+      const raw = (state.calc.hospRev && state.calc.hospRev[h.id] !== undefined) ? state.calc.hospRev[h.id] : "";
+      const num = parseFloat(raw) || 0;
+      const yrWan = isMo ? num * 12 : num;
+      const active = yrWan / m.weightedYrWan;
+      const hrPool = Math.round((h.bcMid || 100) * 0.7);
+      const cell = document.getElementById("tblRes_" + h.id);
+      if (cell) {
+        cell.innerHTML = `<b style="color:var(--brand2);font-size:0.9rem">${yrWan > 0 ? active.toFixed(1) + ' 人' : '-'}</b><br><span style="font-size:0.67rem;color:#64748B">${yrWan > 0 ? `相當年業績 ${yrWan.toFixed(0)}萬` : `HR+年新發≈${hrPool}人`}</span>`;
+      }
+    });
+    const tot = document.getElementById("tblTotalRow");
+    if (tot) {
+      tot.innerHTML = `<td><b>6 院合計</b></td><td style="font-weight:900">${(isMo ? sumYr/12 : sumYr).toFixed(0)} 萬${isMo?'/月':'/年'}</td><td><b style="color:var(--brand2);font-size:0.96rem">${sumActive.toFixed(1)} 人/月</b><br><span style="font-size:0.67rem;color:#64748B">年總計 ${sumYr.toFixed(0)} 萬</span></td>`;
+    }
+    return;
+  }
+
+  let fullHtml = `<thead><tr><th>醫院（年新發規模）</th><th>${isMo ? '月業績(萬)' : '年業績(萬)'}</th><th>當月 Active 人數</th></tr></thead><tbody>`;
+  for (const h of HOSPITALS) {
+    const raw = (state.calc.hospRev && state.calc.hospRev[h.id] !== undefined) ? state.calc.hospRev[h.id] : "";
+    const num = parseFloat(raw) || 0;
+    const yrWan = isMo ? num * 12 : num;
+    const active = yrWan / m.weightedYrWan;
+    const hrPool = Math.round((h.bcMid || 100) * 0.7);
+    fullHtml += `<tr>
+      <td><b>${h.short}</b><br><span style="font-size:0.68rem;color:var(--muted)">乳癌年約 ${h.bcMid} 例</span></td>
+      <td><input type="number" id="tblIn_${h.id}" step="5" placeholder="0" value="${raw}" oninput="onTableRevInput('${h.id}', this.value)"></td>
+      <td id="tblRes_${h.id}"><b style="color:var(--brand2);font-size:0.9rem">${yrWan > 0 ? active.toFixed(1) + ' 人' : '-'}</b><br><span style="font-size:0.67rem;color:#64748B">${yrWan > 0 ? `相當年業績 ${yrWan.toFixed(0)}萬` : `HR+年新發≈${hrPool}人`}</span></td>
+    </tr>`;
+  }
+  fullHtml += `<tr id="tblTotalRow" style="background:#FFF1F2">
+    <td><b>6 院合計</b></td>
+    <td style="font-weight:900">${(isMo ? sumYr/12 : sumYr).toFixed(0)} 萬${isMo?'/月':'/年'}</td>
+    <td><b style="color:var(--brand2);font-size:0.96rem">${sumActive.toFixed(1)} 人/月</b><br><span style="font-size:0.67rem;color:#64748B">年總計 ${sumYr.toFixed(0)} 萬</span></td>
+  </tr></tbody>`;
+  tbl.innerHTML = fullHtml;
+}
+
+function runGapCalc() {
+  const m = getCalcMetrics();
+  const base = parseFloat(document.getElementById("cBaseRev").value) || 0;
+  const target = parseFloat(document.getElementById("cTargetRev").value) || 0;
+  const gap = Math.max(0, target - base);
+  const box = document.getElementById("cGapRes");
+  if (gap <= 0) {
+    box.innerHTML = `<div style="font-size:0.8rem;color:var(--muted)">請輸入高於基期的 2027 目標業績，即可自動換算需新增幾位病人。</div>`;
+    return;
+  }
+  // Full patient-years needed vs. staggered monthly new starts (average 6.5 cycles contributed within calendar year 2027)
+  const pyEbc = gap / m.yr400Wan;
+  const avgCycInYear = Math.min(m.cyc, 6.5); // patient enrolled evenly Jan-Dec averages ~6.5 cycles in 2027
+  const newEbcStarts = gap / (m.cyc400Wan * avgCycInYear);
+  const newEbcPerMo = newEbcStarts / 12;
+
+  const pyMbc = gap / m.yr600Wan;
+  const newMbcStarts = gap / (m.cyc600Wan * avgCycInYear);
+  const newMbcPerMo = newMbcStarts / 12;
+
+  box.innerHTML = `
+    <div style="font-size:0.81rem;background:#FFFBEB;border:1px solid #FDE68A;padding:9px 11px;border-radius:10px;color:#78350F">
+      🎯 <b>年度成長缺口：+${gap.toLocaleString()} 萬元</b>（平均每月需多 +${(gap/12).toFixed(1)} 萬）<br>
+      <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #FCD34D">
+        🩷 <b>若全靠「早期乳癌 eBC（400mg，2顆）」新病人達標：</b><br>
+        • 等效需增加 <b>${pyEbc.toFixed(1)} 個完整人年</b><br>
+        • 因新病人是 1～12 月陸續開刀上車（當年平均領藥約 6.5 療程 ≈ ${(m.cyc400Wan*avgCycInYear).toFixed(1)} 萬/人），2027 全年 6 院共需新收 <b>約 ${Math.ceil(newEbcStarts)} 位 eBC 新病人</b>（＝<b>全區 6 院合計每個月只要新開 ${newEbcPerMo.toFixed(1)} 位！</b>）
+      </div>
+      <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #FCD34D">
+        💜 <b>若全靠「晚期 mBC（600mg，3顆）」新病人達標：</b><br>
+        • 等效需增加 <b>${pyMbc.toFixed(1)} 個完整人年</b>｜1～12 月陸續上車共需新收 <b>約 ${Math.ceil(newMbcStarts)} 位</b>（每月約 <b>${newMbcPerMo.toFixed(1)} 位</b>）
+      </div>
+    </div>
+  `;
 }
 
 function escapeHtml(s) {
@@ -1096,6 +1553,7 @@ function escapeAttr(s) { return escapeHtml(s); }
 renderClinicTab();
 renderHospCards();
 renderChecklist();
+initCalcTab();
 </script>
 </body>
 </html>
