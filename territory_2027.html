@@ -30,6 +30,7 @@
     --brand2: #BE185D;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { max-width: 100%; overflow-x: hidden; }
   body {
     margin: 0;
     padding: 0 0 82px 0;
@@ -41,7 +42,7 @@
   .hero {
     background: linear-gradient(135deg, #831843 0%, #BE185D 55%, #E11D48 100%);
     color: #fff;
-    padding: 16px 16px 14px;
+    padding: 13px 13px 12px;
     position: sticky;
     top: 0;
     z-index: 50;
@@ -55,14 +56,14 @@
   }
   .hero h1 {
     margin: 0;
-    font-size: 1.08rem;
+    font-size: 0.98rem;
     font-weight: 800;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.2px;
   }
   .hero-sub {
-    font-size: 0.76rem;
-    opacity: 0.9;
-    margin-top: 3px;
+    font-size: 0.72rem;
+    opacity: 0.92;
+    margin-top: 2px;
   }
   .hero-btn {
     background: rgba(255,255,255,0.18);
@@ -113,25 +114,26 @@
   /* Day selector */
   .day-bar {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 6px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
     margin-bottom: 10px;
   }
   .day-btn {
     background: var(--card);
     border: 1.5px solid var(--line);
     border-radius: 10px;
-    padding: 8px 2px;
+    padding: 7px 2px;
     text-align: center;
     font-weight: 800;
-    font-size: 0.84rem;
+    font-size: 0.78rem;
     color: var(--ink);
     cursor: pointer;
     transition: all 0.15s;
+    min-width: 0;
   }
   .day-btn small {
     display: block;
-    font-size: 0.65rem;
+    font-size: 0.62rem;
     font-weight: 600;
     color: var(--muted);
     margin-top: 1px;
@@ -193,14 +195,16 @@
     box-shadow: 0 1px 4px rgba(15,23,42,0.04);
   }
   .session-hd {
-    padding: 9px 13px;
+    padding: 8px 12px;
     font-weight: 800;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     background: #F8FAFC;
     border-bottom: 1px solid var(--line);
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
   }
   .session-hd span.hint { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
   .doc-list { padding: 6px 10px; }
@@ -886,7 +890,7 @@ function renderClinicTab() {
             <div class="doc-note">${doc.note}</div>
             ${doc.customNote ? `<div class="doc-custom-note">📌 ${escapeHtml(doc.customNote)}</div>` : ''}
           </div>
-          <button class="edit-btn" onclick="openDocModal('${doc.id}')">✏️ 時段/筆記</button>
+          <button class="edit-btn" onclick="openDocModal('${doc.id}')">✏️ 編輯</button>
         </div>`;
       }
       html += `</div>`;
