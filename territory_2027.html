@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="2027六院作戰">
+<title>2027 六院乳癌團隊門診＆分區作戰儀表板</title>
+<style>
+  :root {
+    --bg: #F4F6FB;
+    --card: #FFFFFF;
+    --ink: #0F172A;
+    --muted: #64748B;
+    --line: #E2E8F0;
+    --west: #2563EB;
+    --west-bg: #EFF6FF;
+    --west-bd: #BFDBFE;
+    --east: #059669;
+    --east-bg: #ECFDF5;
+    --east-bd: #A7F3D0;
+    --surg: #DB2777;
+    --surg-bg: #FDF2F8;
+    --onc: #7C3AED;
+    --onc-bg: #F5F3FF;
+    --gold: #D97706;
+    --gold-bg: #FFFBEB;
+    --brand: #9D174D;
+    --brand2: #BE185D;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 0 0 82px 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  .hero {
+    background: linear-gradient(135deg, #831843 0%, #BE185D 55%, #E11D48 100%);
+    color: #fff;
+    padding: 16px 16px 14px;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    box-shadow: 0 2px 12px rgba(131,24,67,0.22);
+  }
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+  .hero-sub {
+    font-size: 0.76rem;
+    opacity: 0.9;
+    margin-top: 3px;
+  }
+  .hero-btn {
+    background: rgba(255,255,255,0.18);
+    border: 1px solid rgba(255,255,255,0.35);
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 12px 12px 24px; }
+
+  /* Bottom Navigation */
+  .bnav {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: rgba(255,255,255,0.96);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    z-index: 90;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -2px 12px rgba(15,23,42,0.06);
+  }
+  .bnav button {
+    background: none;
+    border: none;
+    padding: 8px 4px 7px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .bnav button .ico { font-size: 1.15rem; line-height: 1.1; }
+  .bnav button.active { color: var(--brand2); }
+  .bnav button.active .ico { transform: scale(1.08); }
+
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* Day selector */
+  .day-bar {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .day-btn {
+    background: var(--card);
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 2px;
+    text-align: center;
+    font-weight: 800;
+    font-size: 0.84rem;
+    color: var(--ink);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .day-btn small {
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .day-btn.active {
+    background: var(--brand2);
+    border-color: var(--brand2);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(190,24,93,0.25);
+  }
+  .day-btn.active small { color: rgba(255,255,255,0.88); }
+
+  /* Filter chips */
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    align-items: center;
+  }
+  .chip {
+    background: var(--card);
+    border: 1px solid var(--line);
+    color: #334155;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .chip.active {
+    background: #1E293B;
+    border-color: #1E293B;
+    color: #fff;
+  }
+  .chip.west.active { background: var(--west); border-color: var(--west); }
+  .chip.east.active { background: var(--east); border-color: var(--east); }
+  .chip.star.active { background: var(--gold); border-color: var(--gold); }
+
+  /* Route recommendation banner */
+  .route-tip {
+    background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+    border: 1px solid #FCD34D;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 0.82rem;
+    color: #78350F;
+  }
+  .route-tip strong { color: #92400E; display: block; margin-bottom: 3px; font-size: 0.86rem; }
+
+  /* Session cards */
+  .session-box {
+    background: var(--card);
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    margin-bottom: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(15,23,42,0.04);
+  }
+  .session-hd {
+    padding: 9px 13px;
+    font-weight: 800;
+    font-size: 0.86rem;
+    background: #F8FAFC;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .session-hd span.hint { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+  .doc-list { padding: 6px 10px; }
+  .doc-item {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 6px;
+    border-bottom: 1px dashed var(--line);
+  }
+  .doc-item:last-child { border-bottom: none; }
+  .doc-main { flex: 1; min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .b-route {
+    font-size: 0.68rem; font-weight: 800; padding: 2px 7px; border-radius: 6px;
+  }
+  .b-route.west { background: var(--west-bg); color: var(--west); border: 1px solid var(--west-bd); }
+  .b-route.east { background: var(--east-bg); color: var(--east); border: 1px solid var(--east-bd); }
+  .b-dept {
+    font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+  }
+  .b-dept.surg { background: var(--surg-bg); color: var(--surg); }
+  .b-dept.onc { background: var(--onc-bg); color: var(--onc); }
+  .b-tier {
+    font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 6px;
+    background: var(--gold-bg); color: var(--gold); border: 1px solid #FDE68A;
+  }
+  .doc-name {
+    font-size: 0.96rem; font-weight: 800; color: var(--ink);
+  }
+  .doc-role {
+    font-size: 0.76rem; color: var(--muted); font-weight: 600; margin-left: 4px;
+  }
+  .doc-note {
+    font-size: 0.76rem; color: #475569; margin-top: 3px;
+  }
+  .doc-custom-note {
+    font-size: 0.75rem; color: #B45309; background: #FFFBEB; border-left: 3px solid #F59E0B;
+    padding: 3px 7px; margin-top: 4px; border-radius: 4px;
+  }
+  .edit-btn {
+    background: #F1F5F9;
+    border: 1px solid #CBD5E1;
+    color: #334155;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex: none;
+  }
+  .empty-msg {
+    padding: 18px 12px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+
+  /* Full-week matrix */
+  .matrix-wrap { overflow-x: auto; }
+  .matrix-tbl {
+    width: 100%; border-collapse: collapse; font-size: 0.74rem; min-width: 560px;
+    background: var(--card);
+  }
+  .matrix-tbl th, .matrix-tbl td {
+    border: 1px solid var(--line); padding: 6px 5px; vertical-align: top;
+  }
+  .matrix-tbl th { background: #1E293B; color: #fff; text-align: center; font-weight: 800; }
+  .matrix-tbl td.slot-lbl { background: #F8FAFC; font-weight: 800; text-align: center; width: 44px; }
+  .m-pill {
+    display: block; padding: 2px 5px; margin-bottom: 3px; border-radius: 5px;
+    font-size: 0.7rem; font-weight: 700; cursor: pointer;
+  }
+  .m-pill.west { background: var(--west-bg); color: #1E40AF; border-left: 3px solid var(--west); }
+  .m-pill.east { background: var(--east-bg); color: #065F46; border-left: 3px solid var(--east); }
+
+  /* Hospital Battle Cards */
+  .hosp-card {
+    background: var(--card);
+    border-radius: 15px;
+    border: 1px solid var(--line);
+    padding: 14px;
+    margin-bottom: 14px;
+    box-shadow: 0 2px 6px rgba(15,23,42,0.04);
+  }
+  .hosp-top {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .hosp-title { font-size: 1.05rem; font-weight: 900; margin: 2px 0; }
+  .tier-pill {
+    font-size: 0.72rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  }
+  .tier-S { background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; }
+  .tier-A { background: #FFFBEB; color: #D97706; border: 1px solid #FDE68A; }
+  .tier-B { background: #F0FDF4; color: #15803D; border: 1px solid #BBF7D0; }
+
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin: 9px 0;
+  }
+  .kpi-box {
+    background: #F8FAFC; border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px;
+  }
+  .kpi-lbl { font-size: 0.68rem; color: var(--muted); font-weight: 700; }
+  .kpi-val { font-size: 0.86rem; font-weight: 800; color: var(--ink); margin-top: 1px; }
+
+  .strat-sec {
+    margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--line); font-size: 0.81rem;
+  }
+  .strat-sec h4 {
+    margin: 0 0 5px; font-size: 0.82rem; color: var(--brand); font-weight: 800;
+  }
+  .strat-ul { margin: 0; padding-left: 17px; color: #334155; }
+  .strat-ul li { margin-bottom: 4px; }
+
+  .intel-form {
+    background: #FFFDF7; border: 1px solid #FDE68A; border-radius: 10px;
+    padding: 9px 10px; margin-top: 10px;
+  }
+  .intel-form h5 { margin: 0 0 7px; font-size: 0.78rem; color: #92400E; }
+  .intel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .intel-grid label { font-size: 0.7rem; font-weight: 700; color: #64748B; display: block; margin-bottom: 2px; }
+  .intel-grid select, .intel-grid input, .intel-full textarea {
+    width: 100%; padding: 5px 7px; font-size: 0.78rem; border: 1px solid #CBD5E1; border-radius: 7px;
+    font-family: inherit; background: #fff;
+  }
+  .intel-full { margin-top: 6px; }
+  .intel-full label { font-size: 0.7rem; font-weight: 700; color: #64748B; display: block; margin-bottom: 2px; }
+
+  .btn-row {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px;
+  }
+  .act-btn {
+    flex: 1; min-width: 130px; text-align: center; text-decoration: none;
+    padding: 8px 10px; border-radius: 9px; font-size: 0.76rem; font-weight: 800;
+    cursor: pointer; border: none;
+  }
+  .act-primary { background: var(--brand2); color: #fff; }
+  .act-line { background: #06C755; color: #fff; }
+  .act-out { background: #F1F5F9; color: #1E293B; border: 1px solid #CBD5E1; }
+
+  /* Route Planner & Checklist */
+  .plan-card {
+    background: var(--card); border-radius: 14px; border: 1px solid var(--line);
+    padding: 13px; margin-bottom: 11px;
+  }
+  .plan-day {
+    display: inline-block; font-weight: 900; font-size: 0.82rem; padding: 3px 9px;
+    border-radius: 7px; margin-bottom: 6px;
+  }
+  .chk-item {
+    display: flex; align-items: flex-start; gap: 9px; padding: 8px 4px;
+    border-bottom: 1px dashed var(--line); font-size: 0.82rem; cursor: pointer;
+  }
+  .chk-item:last-child { border-bottom: none; }
+  .chk-item input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--brand2); flex: none; }
+  .chk-item.done span { text-decoration: line-through; color: #94A3B8; }
+  .prog-bar {
+    height: 10px; background: #E2E8F0; border-radius: 999px; overflow: hidden; margin: 6px 0 12px;
+  }
+  .prog-fill { height: 100%; background: linear-gradient(90deg, #EC4899, #10B981); width: 0%; transition: width 0.25s; }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(15,23,42,0.55);
+    display: none; align-items: center; justify-content: center; z-index: 200; padding: 14px;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    background: #fff; border-radius: 16px; max-width: 440px; width: 100%;
+    padding: 16px; max-height: 90vh; overflow-y: auto;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.25);
+  }
+  .modal h3 { margin: 0 0 4px; font-size: 1.02rem; }
+  .shift-grid {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 10px 0; text-align: center;
+  }
+  .shift-grid .hd { font-size: 0.72rem; font-weight: 800; color: var(--muted); padding: 3px 0; }
+  .slot-tog {
+    padding: 7px 2px; border-radius: 7px; border: 1px solid #CBD5E1;
+    background: #F8FAFC; font-size: 0.72rem; font-weight: 700; cursor: pointer;
+  }
+  .slot-tog.on {
+    background: var(--brand2); color: #fff; border-color: var(--brand2);
+  }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="hero-top">
+    <div>
+      <h1>🚀 2027 六院門診＆分區作戰儀表板</h1>
+      <div class="hero-sub">新北西線（輔大·部北·恩主公）＋ 宜蘭線（博愛·陽大·聖母）</div>
+    </div>
+    <button class="hero-btn" onclick="openNhiSystem('')">🩺 審查小幫手</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <!-- TAB 1: CLINIC RADAR -->
+  <div id="tab-clinic" class="tab-pane active">
+    <div class="day-bar" id="dayBar"></div>
+
+    <div class="filter-row">
+      <button class="chip active" data-route="all" onclick="setRouteFilter('all', this)">全部動線</button>
+      <button class="chip west" data-route="west" onclick="setRouteFilter('west', this)">🔵 新北西線</button>
+      <button class="chip east" data-route="east" onclick="setRouteFilter('east', this)">🟢 宜蘭線</button>
+      <button class="chip" id="btnDeptFilter" onclick="cycleDeptFilter(this)">科別：全部</button>
+      <button class="chip star" id="btnStarOnly" onclick="toggleStarOnly(this)">★ 核心主力</button>
+    </div>
+
+    <div id="routeTipBox" class="route-tip"></div>
+    <div id="clinicContent"></div>
+  </div>
+
+  <!-- TAB 2: HOSPITAL STRATEGIES -->
+  <div id="tab-strategy" class="tab-pane">
+    <div class="filter-row">
+      <button class="chip active" onclick="filterHospCards('all', this)">全部 6 院</button>
+      <button class="chip west" onclick="filterHospCards('west', this)">🔵 新北西線 (3)</button>
+      <button class="chip east" onclick="filterHospCards('east', this)">🟢 宜蘭線 (3)</button>
+      <button class="chip star" onclick="filterHospCards('S', this)">🔥 S 級雙引擎</button>
+    </div>
+    <div id="hospCardsContainer"></div>
+  </div>
+
+  <!-- TAB 3: WEEKLY ROUTE BLUEPRINT -->
+  <div id="tab-weekly" class="tab-pane">
+    <div class="route-tip">
+      <strong>💡 分散小區省時核心原則：「不單點跑、不撞刀房、抓 MDT 一網打盡」</strong>
+      6 家醫院橫跨新北與宜蘭，但只要壓縮成 <b>「🔵 新北台65線」</b> 與 <b>「🟢 宜蘭國五一日圈」</b> 兩條固定動線，開車時間直接砍半！外科醫師無門診時段多在開刀房，務必依門診診尾或 MDT 會議切入。
+    </div>
+
+    <div class="plan-card">
+      <span class="plan-day" style="background:#EFF6FF;color:#1D4ED8">週一｜🔵 新北西線（輔大／部北 ➔ 三峽恩主公）</span>
+      <div style="font-size:0.83rem;color:#334155">
+        • <b>上午（新莊·泰山同框 12 分鐘）：</b>先跑 <b>部立臺北</b>（范昌漢主任早診＋2058個管師）與 <b>輔大醫院</b>（血腫羅若玲主任早診）。<br>
+        • <b>下午（台 65 接國三南下 25 分鐘）：</b>前往 <b>三峽恩主公</b>（抓乳外黃星華主任／陳仁浩主任／7樓癌症中心個管師，用三總乳外淵源破冰）。
+      </div>
+    </div>
+
+    <div class="plan-card">
+      <span class="plan-day" style="background:#EFF6FF;color:#1D4ED8">週二｜🔵 新北西線深耕（部北早診 ➔ 輔大塗昭江午診）</span>
+      <div style="font-size:0.83rem;color:#334155">
+        • <b>上午：</b><b>部立臺北</b>（范昌漢乳房外科特別門診＋確認血腫陳建銘主任時段）。<br>
+        • <b>下午（重中之重！）：</b><b>輔大醫院</b>（一般外主任兼勇源乳癌基金會執行長 <b>塗昭江主任</b> 午診，談術後高風險 eBC 銜接與基金會衛教合作）。
+      </div>
+    </div>
+
+    <div class="plan-card" style="border:1.5px solid #6EE7B7">
+      <span class="plan-day" style="background:#ECFDF5;color:#047857">週三｜🟢 宜蘭黃金一日圈（1 趟收齊宜蘭 3 院 4 大主力！）</span>
+      <div style="font-size:0.83rem;color:#334155">
+        • <b>上午（直達羅東，停一次車跑兩院）：</b><br>
+        　1. <b>羅東博愛：</b>抓 <b>葉顯堂副院長</b> 早診 ＋ 血腫 <b>曾思文主任</b> ＋ 拜訪乳癌個管師（徐可親、魏秀娟 #3209）。<br>
+        　2. <b>羅東聖母（隔壁車程 3 分鐘）：</b>順路抓乳外 <b>蘇厚有醫師</b> 早/午診。<br>
+        • <b>下午（北上宜蘭市 20 分鐘）：</b><b>陽明交大附醫（蘭陽院區）</b> 抓乳病中心 <b>陳慶耀主任</b> 週三下午診 ＋ 陽明互勵聯誼會窗口！
+      </div>
+    </div>
+
+    <div class="plan-card">
+      <span class="plan-day" style="background:#EFF6FF;color:#1D4ED8">週四｜🔵 新北機動 ＆ 各院乳癌 MDT 科會日</span>
+      <div style="font-size:0.83rem;color:#334155">
+        • <b>上午：</b><b>部立臺北</b>（范昌漢早診）或 <b>恩主公</b>（黃星華／張首義主任）。<br>
+        • <b>中午／下午：</b>優先排各院 <b>乳癌多專科團隊會議（MDT）Lunch Meeting</b>（一場便當會同時見完該院所有開乳癌外科＋血腫＋個管師，跑 1 趟抵 8 趟！）或輔大塗昭江疑陽約診。 *(註：若週四排宜蘭，可抓博愛覃紹殷＋林育靖＋聖母賴建宏)*
+      </div>
+    </div>
+
+    <div class="plan-card">
+      <span class="plan-day" style="background:#FFFBEB;color:#B45309">週五｜🔥 輔大雙主任同框日 ＋ 線上數位微觸及</span>
+      <div style="font-size:0.83rem;color:#334155">
+        • <b>上午（黃金同框）：</b><b>輔大醫院</b> 乳外 <b>塗昭江主任</b> 與 血腫 <b>羅若玲主任</b> 週五皆為上午診！一趟同時顧好外科 eBC 與血腫 mBC/轉介。<br>
+        • <b>下午：</b>透過 LINE 與《健保事前審查專屬連結》遠端支援宜蘭／三峽個管師送審問題，規劃下週科會與病友講座提案。
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: Q1 CHECKLIST -->
+  <div id="tab-check" class="tab-pane">
+    <div class="plan-card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="font-size:0.92rem">✅ 2027 開年首輪「6 院摸底破冰」進度</strong>
+        <span id="chkCountBadge" style="font-size:0.8rem;font-weight:800;color:var(--brand2)">0 / 0</span>
+      </div>
+      <div class="prog-bar"><div class="prog-fill" id="chkProgFill"></div></div>
+      <div style="font-size:0.76rem;color:var(--muted);margin-bottom:8px">
+        每家醫院第一趟先抓「乳癌個管師＋科主任」確認以下關鍵情報，打勾會自動儲存在妳的手機裡：
+      </div>
+      <div id="chkListContainer"></div>
+      <div style="margin-top:12px;display:flex;gap:8px">
+        <button class="act-btn act-out" onclick="exportBackup()">💾 匯出手機備份文字</button>
+        <button class="act-btn act-out" onclick="resetAllCustom()" style="color:#DC2626">↺ 重設預設值</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom Nav -->
+<nav class="bnav">
+  <button class="active" onclick="switchTab('clinic', this)"><span class="ico">📅</span><span>門診雷達</span></button>
+  <button onclick="switchTab('strategy', this)"><span class="ico">🎯</span><span>六院攻略</span></button>
+  <button onclick="switchTab('weekly', this)"><span class="ico">🗺️</span><span>黃金動線</span></button>
+  <button onclick="switchTab('check', this)"><span class="ico">✅</span><span>開年摸底</span></button>
+</nav>
+
+<!-- Edit Doctor Schedule & Note Modal -->
+<div class="modal-bg" id="editModal">
+  <div class="modal">
+    <h3 id="mDocTitle">編輯醫師門診時段</h3>
+    <div id="mDocSub" style="font-size:0.78rem;color:var(--muted);margin-bottom:8px"></div>
+    <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:800;color:#B45309;margin-bottom:6px">
+      <input type="checkbox" id="mStarChk" style="width:17px;height:17px;accent-color:#D97706">
+      標記為「★ 核心必跑主力醫師」
+    </label>
+    <div style="font-size:0.74rem;color:var(--muted)">點選格子即可開關早／午／晚診（自動儲存於本機手機）：</div>
+    <div class="shift-grid" id="mShiftGrid"></div>
+    <div style="margin-top:8px">
+      <label style="font-size:0.75rem;font-weight:700;color:#475569;display:block;margin-bottom:3px">📌 個人拜訪備忘（診間號／處方習慣／個管師提醒）：</label>
+      <textarea id="mDocNote" rows="2" style="width:100%;padding:7px;border:1px solid #CBD5E1;border-radius:8px;font-family:inherit;font-size:0.82rem" placeholder="例如：週二午診 16:00 後較空、eBC 習慣自己開..."></textarea>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="act-btn act-primary" onclick="saveDocModal()">💾 儲存更新</button>
+      <button class="act-btn act-out" onclick="closeDocModal()">關閉</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const NHI_BASE_URL = "https://sandyhuang0225-boop.github.io/sandy-Line-bot/nhi_demo.html";
+const DAYS = ["", "週一", "週二", "週三", "週四", "週五", "週六"];
+const SLOTS = [
+  { key: "AM", label: "早診", time: "09:00–12:00（建議 11:20 後診尾或開診前）" },
+  { key: "PM", label: "午診", time: "13:30–17:00（建議 16:00 後診尾切入）" },
+  { key: "NT", label: "晚診", time: "18:00–20:30" }
+];
+
+const HOSPITALS = [
+  {
+    id: "fju",
+    short: "輔大醫院",
+    name: "天主教輔仁大學附設醫院",
+    code: "1331160010",
+    route: "west",
+    routeLabel: "🔵 新北西線（泰山）",
+    tier: "S",
+    tierLabel: "🔥 S 級第一大票倉",
+    allCancer: "1,554 例 / 年（5年成長50%）",
+    bcEst: "約 210–250 例 / 年",
+    stars: "⭐⭐⭐⭐⭐",
+    groupName: "財團法人勇源輔大乳癌基金會",
+    caseMgr: "癌症資源中心 / 乳外專責個管師",
+    tel: "02-85128888",
+    regUrl: "https://www.hospital.fju.edu.tw/",
+    equip: "專屬冠名乳癌基金會、達文西微創手臂、乳攝疑陽主動追回特別門診",
+    strategy: [
+      "<b>擒賊先擒王：</b>一般外科<b>塗昭江主任</b>同時是「勇源輔大乳癌基金會」執行長，且個人專長明列自己做化療與標靶精準醫療！務必優先深耕術後高風險 eBC 處方。",
+      "<b>病友會槓桿：</b>主動提案與勇源基金會合辦「早期乳癌降低復發風險」衛教講座或數位衛教素材，完全打中塗主任核心KPI。",
+      "<b>雙科聯防：</b>週五上午塗昭江主任（乳外）與羅若玲主任（血腫）同時看早診，跑一趟可雙科齊抓！"
+    ]
+  },
+  {
+    id: "pohai",
+    short: "羅東博愛",
+    name: "醫療財團法人羅許基金會羅東博愛醫院",
+    code: "1134020019",
+    route: "east",
+    routeLabel: "🟢 宜蘭線（羅東）",
+    tier: "S",
+    tierLabel: "🔥 S 級宜蘭霸主",
+    allCancer: "1,311 例 / 年",
+    bcEst: "官方公佈 >200 例 / 年",
+    stars: "⭐⭐⭐⭐⭐",
+    groupName: "宜蘭縣蘭花婦女關懷協會 ＋ 院內「愛波圈」群組",
+    caseMgr: "徐可親、魏秀娟 個管師（分機 3209、3210）",
+    tel: "03-9543131",
+    regUrl: "https://www.pohai.org.tw/",
+    equip: "獨立乳房醫學中心、3D 乳房斷層攝影、國健署「疑癌追緝王」、心臟與骨鬆整合風險管理",
+    strategy: [
+      "<b>熟人直通橋樑：</b>基隆長庚血腫<b>黃彥閔主任</b>在博愛有兼任門診！可先請教黃主任博愛院內用藥生態與引薦。",
+      "<b>病友會切入：</b><b>葉顯堂副院長</b>長期親帶「蘭花婦女關懷協會」與粉紅聚樂部，用妳剛辦完 260 人大型病友茶話會的經驗提案合作最有共鳴！",
+      "<b>掃除 ECG 顧慮：</b>博愛乳癌團隊原本就有做「心臟風險管理」與 e-PRO，找徐可親、魏秀娟個管師把事前審查小幫手（?hosp=pohai）與前兩週期追蹤對接好即可快速放量。"
+    ]
+  },
+  {
+    id: "eck",
+    short: "三峽恩主公",
+    name: "行天宮醫療志業醫療財團法人恩主公醫院",
+    code: "1131090019",
+    route: "west",
+    routeLabel: "🔵 新北西線（三峽）",
+    tier: "A",
+    tierLabel: "⭐ A 級核心主力",
+    allCancer: "919 例 / 年",
+    bcEst: "約 125–150 例 / 年",
+    stars: "⭐⭐⭐⭐☆",
+    groupName: "院內乳癌病友專屬 LINE 群組 ＋ 年終病友頒獎講座",
+    caseMgr: "復興大樓 7F 癌症中心（廖緯翎等個管師團隊）",
+    tel: "02-26723456",
+    regUrl: "https://www.eck.org.tw/",
+    equip: "國健署癌症診療品質認證、全自動 3D 乳房超音波（ABVS）無痛篩檢",
+    strategy: [
+      "<b>三總人脈破冰：</b>乳外<b>黃星華主任</b>是三軍總醫院一般外科總醫師／國防醫學院出身！用三總乳外淵源破冰超自然。",
+      "<b>精準命中主題：</b>黃星華主任在院內病友年終大會親自主講《荷爾蒙陽性乳癌抗復發治療新策略》，跟 115/12/1 Kisqali eBC 健保新制 100% 契合！",
+      "<b>決策鏈極短：</b>血腫<b>張首義主任</b>一人身兼癌症中心＋血腫＋基因中心三主任，外加乳癌專長兼任<b>賴峻毅醫師</b>，重點極度集中。"
+    ]
+  },
+  {
+    id: "nycu",
+    short: "陽明交大",
+    name: "國立陽明交通大學附設醫院（蘭陽院區）",
+    code: "0434010518",
+    route: "east",
+    routeLabel: "🟢 宜蘭線（宜蘭市）",
+    tier: "A",
+    tierLabel: "⭐ A 級學術招牌",
+    allCancer: "820 例 / 年",
+    bcEst: "約 115–145 例 / 年",
+    stars: "⭐⭐⭐⭐☆",
+    groupName: "陽明互勵聯誼會（TBCA 會員，門診有病友志工駐點）",
+    caseMgr: "乳病中心個管師 / 專師王珮如",
+    tel: "03-9325192",
+    regUrl: "https://www.hosp.nycu.edu.tw/",
+    equip: "獨立乳病中心、整型式乳癌保留手術登國際期刊《The Breast Journal》",
+    strategy: [
+      "<b>打中在地自豪感：</b>乳病中心<b>陳慶耀主任</b>與<b>韓馨如醫師</b>最重視「把宜蘭病友留在在地完成醫學中心等級的一條龍治療」，強調 eBC 健保給付讓術後抗復發無縫接軌。",
+      "<b>目標極精簡：</b>乳外核心就 2 位（陳慶耀、韓馨如）＋血腫高昀婕醫師與北榮支援團隊，去羅東前先停宜蘭市一趟效率極高。"
+    ]
+  },
+  {
+    id: "tph",
+    short: "部立臺北",
+    name: "衛生福利部臺北醫院（新莊）",
+    code: "0131060029",
+    route: "west",
+    routeLabel: "🔵 新北西線（新莊）",
+    tier: "B",
+    tierLabel: "🎯 B 級高投報精兵",
+    allCancer: "574 例 / 年",
+    bcEst: "約 75–95 例 / 年",
+    stars: "⭐⭐⭐☆",
+    groupName: "癌症中心個管師一對一 ＋ 串聯乳癌防治基金會手冊",
+    caseMgr: "癌症中心專責個管師（分機 2058）",
+    tel: "02-22765566",
+    regUrl: "https://www.tph.mohw.gov.tw/",
+    equip: "3D 數位乳房斷層攝影室、3D 導引定位微創穿刺切片（門診免住院確診）",
+    strategy: [
+      "<b>與輔大綁定不單跑：</b>距離輔大車程僅 12 分鐘，永遠跟輔大排同一個半天順路吃下！",
+      "<b>名單最單純：</b>全院核心就抓 4 個人——外科兼乳外主任<b>范昌漢</b>（早診多）、黃善鴻，以及癌症中心兼血腫主任<b>陳建銘</b>、蔡承志＋2058 個管師。不用辦大病友會，靠事前審查小幫手＋科內便當會就能穩拿處方。"
+    ]
+  },
+  {
+    id: "smh",
+    short: "羅東聖母",
+    name: "天主教靈醫會醫療財團法人羅東聖母醫院",
+    code: "1134020028",
+    route: "east",
+    routeLabel: "🟢 宜蘭線（羅東）",
+    tier: "B",
+    tierLabel: "🎯 B 級順路帶",
+    allCancer: "487 例 / 年",
+    bcEst: "約 55–75 例 / 年",
+    stars: "⭐⭐⭐",
+    groupName: "M6 腫瘤病房「防癌俱樂部」（註：聖母開懷聯誼會是台東聖母，勿混淆！）",
+    caseMgr: "癌症資源中心乳癌個管師",
+    tel: "03-9544106",
+    regUrl: "https://www.smh.org.tw/",
+    equip: "40–74 歲免掛號費 10 分鐘快速乳攝單一窗口、乳癌多專科團隊",
+    strategy: [
+      "<b>零額外交通成本：</b>就在羅東博愛隔壁 3 分鐘車程（走路 8 分鐘），去博愛時順路過去 30 分鐘即可，絕不單獨跑一趟宜蘭。",
+      "<b>先快篩刀手：</b>一般外科名單有 8 人，首輪先問個管師確認除<b>蘇厚有醫師</b>（乳房特別門診）與血腫<b>賴建宏主任</b>外，還有哪位外科真正有開乳癌刀，其餘直接略過省時。"
+    ]
+  }
+];
+
+// Baseline doctor directory & common regular outpatient shifts (editable on phone!)
+// shift code format: "1-AM" (Mon AM), "2-PM" (Tue PM), "3-NT" (Wed Night), etc.
+const DEFAULT_DOCTORS = [
+  // 輔大 fju
+  { id: "fju_tu", hosp: "fju", dept: "surg", name: "塗昭江", role: "一般外科主任 / 勇源乳癌基金會執行長", star: true, shifts: ["2-PM","3-PM","4-PM","5-AM"], note: "核心必抓！自開化療標靶與eBC；週四午多為乳攝疑陽約診" },
+  { id: "fju_lin", hosp: "fju", dept: "surg", name: "林水龍", role: "乳房外科資深主治教授", star: true, shifts: ["3-AM"], note: "資深乳外權威，週三早診與羅若玲同框" },
+  { id: "fju_liu", hosp: "fju", dept: "surg", name: "劉書宇", role: "一般外科主治（含乳房腫瘤手術）", star: false, shifts: ["1-PM","4-AM"], note: "首輪向個管師確認乳癌刀量比例（班表請依當月官網微調）" },
+  { id: "fju_lsj", hosp: "fju", dept: "surg", name: "林聖傑", role: "一般外科主治（含乳房手術）", star: false, shifts: ["2-AM","5-PM"], note: "首輪確認乳癌刀量比例（班表請依當月官網微調）" },
+  { id: "fju_lo", hosp: "fju", dept: "onc", name: "羅若玲", role: "血液腫瘤科主任（專長乳癌）", star: true, shifts: ["1-AM","3-AM","3-PM","5-AM"], note: "血腫乳癌核心主力！週五早與塗昭江同框" },
+  { id: "fju_hsiao", hosp: "fju", dept: "onc", name: "蕭福慶", role: "血液腫瘤科主治", star: false, shifts: ["2-AM","4-PM"], note: "偏血液惡性疾病為主，確認固態乳癌占比" },
+
+  // 部立臺北 tph
+  { id: "tph_fan", hosp: "tph", dept: "surg", name: "范昌漢", role: "外科主任兼乳房外科主任", star: true, shifts: ["1-AM","2-AM","3-PM","4-AM"], note: "部北乳癌手術第一主力！週二早、週三午為乳房外科門診" },
+  { id: "tph_huang", hosp: "tph", dept: "surg", name: "黃善鴻", role: "一般外科主治（乳攝篩檢判讀）", star: false, shifts: ["2-PM","5-AM"], note: "負責乳攝判讀與乳房診察（請依官網確認當月班表）" },
+  { id: "tph_chen", hosp: "tph", dept: "onc", name: "陳建銘", role: "血腫科主任兼癌症中心主任", star: true, shifts: ["2-AM","4-PM"], note: "掌握全院癌症中心資源，專長含乳癌（開年確認最新固定診次）" },
+  { id: "tph_tsai", hosp: "tph", dept: "onc", name: "蔡承志", role: "血液腫瘤科主治（兼任，看乳癌）", star: false, shifts: ["3-AM"], note: "兼任彈性排班，拜訪前點官網確認當週診次" },
+
+  // 三峽恩主公 eck
+  { id: "eck_huang", hosp: "eck", dept: "surg", name: "黃星華", role: "乳房外科主任（三總一般外出身）", star: true, shifts: ["1-AM","2-PM","3-AM","5-AM"], note: "三總淵源破冰！親帶病友LINE群、主講HR+抗復發新策略（依當月班表微調）" },
+  { id: "eck_chen", hosp: "eck", dept: "surg", name: "陳仁浩", role: "一般外科主任（專長乳癌手術）", star: true, shifts: ["1-PM","3-PM","4-AM"], note: "一般外主任有開乳癌刀（依當月班表微調）" },
+  { id: "eck_wu", hosp: "eck", dept: "surg", name: "吳東琰", role: "一般/乳房外科主治（北榮乳外背景）", star: false, shifts: ["2-AM","4-PM"], note: "北榮乳外訓練背景，向個管師確認目前刀量" },
+  { id: "eck_hbr", hosp: "eck", dept: "surg", name: "黃柏榮", role: "乳房外科兼任主治（北醫乳房中心）", star: false, shifts: ["5-PM"], note: "兼任乳房專家，確認在院開藥或轉診習慣" },
+  { id: "eck_chang", hosp: "eck", dept: "onc", name: "張首義", role: "血腫兼癌症中心＆基因中心主任", star: true, shifts: ["1-PM","2-AM","4-AM"], note: "一人身兼三中心主任，決策核心！（依當月班表微調）" },
+  { id: "eck_lai", hosp: "eck", dept: "onc", name: "賴峻毅", role: "血液腫瘤科兼任主治（專長乳癌）", star: true, shifts: ["3-PM"], note: "專長明確為乳癌與臨床試驗（確認當月兼診時段）" },
+
+  // 羅東博愛 pohai
+  { id: "poh_yeh", hosp: "pohai", dept: "surg", name: "葉顯堂", role: "首席副院長 / 乳癌團隊召集人", star: true, shifts: ["1-AM","3-AM"], note: "宜蘭乳癌最大權威＋蘭花協會靈魂人物！週一、週三早診為主" },
+  { id: "poh_chin", hosp: "pohai", dept: "surg", name: "覃紹殷", role: "一般外科主任 / 乳房外科", star: true, shifts: ["1-PM","4-AM","4-PM"], note: "博愛乳癌開刀主力主任（依當月班表微調）" },
+  { id: "poh_chai", hosp: "pohai", dept: "surg", name: "柴康莊", role: "微創手術中心主任（達文西/乳癌）", star: false, shifts: ["2-AM","5-AM"], note: "向個管師確認乳癌與大腸刀量佔比" },
+  { id: "poh_tseng", hosp: "pohai", dept: "onc", name: "曾思文", role: "血液腫瘤科主任", star: true, shifts: ["2-AM","3-AM","3-PM"], note: "博愛血腫科主任，週三可與葉副院長同趟拜訪！" },
+  { id: "poh_lin", hosp: "pohai", dept: "onc", name: "林育靖", role: "腫瘤醫學中心副主任", star: true, shifts: ["4-AM","5-AM"], note: "腫瘤中心副主任，週四可與覃紹殷主任同趟拜訪" },
+  { id: "poh_hym", hosp: "pohai", dept: "onc", name: "黃彥閔", role: "血腫兼任主治（基隆長庚血腫主任）", star: false, shifts: ["5-PM"], note: "⭐ 基長熟人！可先在基隆請教黃主任博愛團隊生態" },
+
+  // 陽明交大 nycu
+  { id: "nyc_chen", hosp: "nycu", dept: "surg", name: "陳慶耀", role: "乳病中心主任 / 乳房外科主任", star: true, shifts: ["2-AM","3-PM","5-AM"], note: "陽大乳癌第一主力！週三下午蘭陽院區門診正好接在博愛早診後！" },
+  { id: "nyc_han", hosp: "nycu", dept: "surg", name: "韓馨如", role: "乳房外科專任主治", star: true, shifts: ["1-PM","3-AM","4-PM"], note: "陽大乳病中心兩大專任乳外之一（依當月蘭陽/新民班表微調）" },
+  { id: "nyc_kao", hosp: "nycu", dept: "onc", name: "高昀婕", role: "血液腫瘤科主治（＋北榮支援團隊）", star: true, shifts: ["2-PM","4-AM"], note: "確認陽大eBC由乳病中心自開或轉血腫/北榮支援醫師" },
+
+  // 羅東聖母 smh
+  { id: "smh_su", hosp: "smh", dept: "surg", name: "蘇厚有", role: "乳房外科主治（乳房特別門診）", star: true, shifts: ["1-PM","3-AM","3-PM","5-PM"], note: "聖母專掛乳房特別門診主力！週三去博愛時走路/開車3分鐘順便抓" },
+  { id: "smh_wu", hosp: "smh", dept: "surg", name: "吳瑞騰", role: "醫務部兼外科部主任", star: false, shifts: ["2-AM","4-AM"], note: "首輪向個管師確認目前乳癌開刀量" },
+  { id: "smh_fan", hosp: "smh", dept: "surg", name: "范揚欣", role: "一般外科主任", star: false, shifts: ["1-AM","4-PM"], note: "首輪向個管師確認目前乳癌開刀量" },
+  { id: "smh_lai", hosp: "smh", dept: "onc", name: "賴建宏", role: "血液腫瘤科主任", star: true, shifts: ["1-AM","2-PM","4-PM","5-AM"], note: "聖母全癌別藥物治療規劃核心主任" }
+];
+
+const DEFAULT_CHECKS = [
+  "【輔大】拜訪塗昭江主任：確認術後高風險 eBC 處方習慣＋勇源基金會 2027 講座合作機會",
+  "【輔大】找乳癌個管師：交付輔大專屬事前審查連結 (?hosp=fju)＋確認乳癌 MDT 會議日",
+  "【輔大】拜訪血腫羅若玲主任：確認 mBC / 外科轉介接手比例",
+  "【羅東博愛】先向基長黃彥閔主任請益博愛腫瘤中心生態與切入建議",
+  "【羅東博愛】拜訪徐可親、魏秀娟個管師 (#3209)：交付博愛審查連結 (?hosp=pohai)＋對接 ECG/抽血流程",
+  "【羅東博愛】拜訪葉顯堂副院長＆覃紹殷主任：切入 eBC 新制與蘭花婦女關懷協會病友衛教合作",
+  "【羅東博愛】拜訪血腫曾思文主任＆林育靖副主任：確認 mBC/eBC 用藥現況與 MDT 時間",
+  "【恩主公】拜訪乳外黃星華主任（三總淵源破冰）：切入 HR+ 早期抗復發新制＋病友年終講座支援",
+  "【恩主公】拜訪 7F 癌症中心個管師＆血腫張首義主任：交付恩主公審查連結 (?hosp=eck)＋篩出主力刀手",
+  "【陽明交大】拜訪乳病中心陳慶耀主任＆韓馨如醫師：交付陽大審查連結 (?hosp=nycu)＋陽明互勵聯誼會合作",
+  "【陽明交大】確認血腫高昀婕醫師與北榮支援醫師排班及乳癌轉介比例",
+  "【部立臺北】順路拜訪范昌漢主任、陳建銘主任與 #2058 個管師：交付部北審查連結 (?hosp=tph)",
+  "【羅東聖母】去博愛順路拜訪蘇厚有醫師、賴建宏主任與個管師：快篩一般外實際開乳癌名單"
+];
+
+const DAY_TIPS = {
+  1: "<strong>⚡ 週一跑區建議：🔵 新北西線（新莊部北／泰山輔大 ➔ 三峽恩主公）</strong>上午先抓 <b>部北范昌漢＋輔大羅若玲</b>（兩院車程12分鐘），下午走台65接國三去 <b>三峽恩主公</b>（陳仁浩／張首義／7F個管師）。*(若跑宜蘭：早診可抓博愛葉顯堂＋聖母賴建宏，午診博愛覃紹殷＋聖母蘇厚有)*",
+  2: "<strong>⚡ 週二跑區建議：🔵 新北西線黃金日（早：部北 ➔ 午：輔大塗昭江主任！）</strong>上午先跑 <b>部北（范昌漢乳外門診＋陳建銘主任）</b>，中午12分鐘車程轉戰 <b>輔大醫院抓下午塗昭江主任</b>！",
+  3: "<strong>⚡ 週三跑區建議：🟢 宜蘭黃金一日圈（跑 1 趟收齊宜蘭 3 院核心大咖！）</strong>上午直達羅東停一次車跑 <b>羅東博愛（葉顯堂副院長＋曾思文主任）＋隔壁聖母（蘇厚有）</b>；下午北上宜蘭市抓 <b>陽明交大陳慶耀主任</b> 午診！",
+  4: "<strong>⚡ 週四跑區建議：🔵 新北/宜蘭 MDT 科會日 ＆ 重點補位</strong>適合排各院中午 <b>乳癌 MDT 多專科便當會</b>（1場見齊全院外科+血腫）！門診可抓：新北（早：部北范昌漢／恩主公張首義；午：輔大塗昭江）或宜蘭（博愛覃紹殷＋林育靖）。",
+  5: "<strong>⚡ 週五跑區建議：🔥 輔大雙主任同框日 ＋ 下午線上微跟進</strong>週五上午 <b>輔大塗昭江主任（乳外）＋羅若玲主任（血腫）同時看早診</b>！上午一趟深耕全區第一大院，下午用 LINE 支援各院個管師事前審查送審。",
+  6: "<strong>🗓️ 全週門診總覽矩陣（點擊任一醫師即可修改時段或加備忘）</strong>建議 1 月拿到各院最新紙本門診表後，點一下醫師名字把 2027 Q1 確切診次微調存進手機！"
+};
+
+// State & LocalStorage
+const LS_KEY = "sandy_2027_territory_v1";
+let state = loadState();
+let curDay = (new Date().getDay() >= 1 && new Date().getDay() <= 5) ? new Date().getDay() : 3;
+let routeFilter = "all";
+let deptFilter = "all"; // all | surg | onc
+let starOnly = false;
+let editingDocId = null;
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { docOverrides: {}, hospIntel: {}, checks: {} };
+}
+function saveState() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function getDoctors() {
+  return DEFAULT_DOCTORS.map(d => {
+    const ov = state.docOverrides[d.id] || {};
+    return {
+      ...d,
+      star: ov.star !== undefined ? ov.star : d.star,
+      shifts: ov.shifts ? ov.shifts : d.shifts,
+      customNote: ov.customNote !== undefined ? ov.customNote : ""
+    };
+  });
+}
+function getHosp(id) { return HOSPITALS.find(h => h.id === id); }
+
+// Tabs
+function switchTab(name, btn) {
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+  document.getElementById("tab-" + name).classList.add("active");
+  document.querySelectorAll(".bnav button").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// Day Bar & Clinic Radar
+function renderDayBar() {
+  const bar = document.getElementById("dayBar");
+  const docs = getDoctors();
+  let html = "";
+  for (let d = 1; d <= 5; d++) {
+    const cnt = docs.filter(doc => matchesFilters(doc) && doc.shifts.some(s => s.startsWith(d + "-"))).length;
+    html += `<button class="day-btn ${curDay === d ? 'active' : ''}" onclick="selectDay(${d})">${DAYS[d]}<small>${cnt} 位開診</small></button>`;
+  }
+  html += `<button class="day-btn ${curDay === 6 ? 'active' : ''}" onclick="selectDay(6)">全週表<small>總覽</small></button>`;
+  bar.innerHTML = html;
+}
+
+function selectDay(d) {
+  curDay = d;
+  renderClinicTab();
+}
+function setRouteFilter(r, btn) {
+  routeFilter = r;
+  document.querySelectorAll("#tab-clinic .chip[data-route]").forEach(c => c.classList.remove("active"));
+  btn.classList.add("active");
+  renderClinicTab();
+}
+function cycleDeptFilter(btn) {
+  if (deptFilter === "all") { deptFilter = "surg"; btn.textContent = "🩷 只看外科"; btn.classList.add("active"); }
+  else if (deptFilter === "surg") { deptFilter = "onc"; btn.textContent = "💜 只看血腫"; btn.classList.add("active"); }
+  else { deptFilter = "all"; btn.textContent = "科別：全部"; btn.classList.remove("active"); }
+  renderClinicTab();
+}
+function toggleStarOnly(btn) {
+  starOnly = !starOnly;
+  btn.classList.toggle("active", starOnly);
+  renderClinicTab();
+}
+function matchesFilters(doc) {
+  const h = getHosp(doc.hosp);
+  if (routeFilter !== "all" && h.route !== routeFilter) return false;
+  if (deptFilter !== "all" && doc.dept !== deptFilter) return false;
+  if (starOnly && !doc.star) return false;
+  return true;
+}
+
+function renderClinicTab() {
+  renderDayBar();
+  document.getElementById("routeTipBox").innerHTML = DAY_TIPS[curDay] || "";
+  const box = document.getElementById("clinicContent");
+  const docs = getDoctors().filter(matchesFilters);
+
+  if (curDay === 6) {
+    // Full-week matrix
+    let html = `<div class="session-box"><div class="matrix-wrap"><table class="matrix-tbl"><thead><tr><th>時段</th><th>週一</th><th>週二</th><th>週三</th><th>週四</th><th>週五</th></tr></thead><tbody>`;
+    for (const sl of SLOTS) {
+      html += `<tr><td class="slot-lbl">${sl.label}</td>`;
+      for (let d = 1; d <= 5; d++) {
+        const cellDocs = docs.filter(doc => doc.shifts.includes(`${d}-${sl.key}`));
+        html += `<td>`;
+        cellDocs.forEach(doc => {
+          const h = getHosp(doc.hosp);
+          const dIcon = doc.dept === "surg" ? "🩷" : "💜";
+          html += `<span class="m-pill ${h.route}" onclick="openDocModal('${doc.id}')">${doc.star ? '★' : ''}${h.short}·${doc.name}${dIcon}</span>`;
+        });
+        html += `</td>`;
+      }
+      html += `</tr>`;
+    }
+    html += `</tbody></table></div></div>`;
+    box.innerHTML = html;
+    return;
+  }
+
+  let html = "";
+  for (const sl of SLOTS) {
+    const slotDocs = docs.filter(doc => doc.shifts.includes(`${curDay}-${sl.key}`));
+    if (sl.key === "NT" && slotDocs.length === 0) continue;
+    html += `<div class="session-box">
+      <div class="session-hd">
+        <span>${sl.key === 'AM' ? '☀️' : sl.key === 'PM' ? '🌤️' : '🌙'} ${DAYS[curDay]}${sl.label}（${slotDocs.length} 位）</span>
+        <span class="hint">${sl.time}</span>
+      </div>`;
+    if (slotDocs.length === 0) {
+      html += `<div class="empty-msg">此時段無符合篩選的門診（外科醫師可能於開刀房 OR）</div>`;
+    } else {
+      // Sort: S/A tier & star first, group by route
+      slotDocs.sort((a, b) => (b.star - a.star) || a.hosp.localeCompare(b.hosp));
+      html += `<div class="doc-list">`;
+      for (const doc of slotDocs) {
+        const h = getHosp(doc.hosp);
+        html += `<div class="doc-item">
+          <div class="doc-main">
+            <div class="badges">
+              <span class="b-route ${h.route}">${h.route === 'west' ? '🔵' : '🟢'} ${h.short}</span>
+              <span class="b-dept ${doc.dept}">${doc.dept === 'surg' ? '🩷 乳外/一般外' : '💜 血液腫瘤'}</span>
+              ${doc.star ? '<span class="b-tier">★ 主力必跑</span>' : ''}
+            </div>
+            <div><span class="doc-name">${doc.name} 醫師</span><span class="doc-role">${doc.role}</span></div>
+            <div class="doc-note">${doc.note}</div>
+            ${doc.customNote ? `<div class="doc-custom-note">📌 ${escapeHtml(doc.customNote)}</div>` : ''}
+          </div>
+          <button class="edit-btn" onclick="openDocModal('${doc.id}')">✏️ 時段/筆記</button>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+  box.innerHTML = html;
+}
+
+// Hospital Strategy Cards
+let hospCardFilter = "all";
+function filterHospCards(f, btn) {
+  hospCardFilter = f;
+  document.querySelectorAll("#tab-strategy .chip").forEach(c => c.classList.remove("active"));
+  btn.classList.add("active");
+  renderHospCards();
+}
+
+function renderHospCards() {
+  const box = document.getElementById("hospCardsContainer");
+  const list = HOSPITALS.filter(h => {
+    if (hospCardFilter === "west" || hospCardFilter === "east") return h.route === hospCardFilter;
+    if (hospCardFilter === "S") return h.tier === "S";
+    return true;
+  });
+  const docs = getDoctors();
+  let html = "";
+  for (const h of list) {
+    const intel = state.hospIntel[h.id] || { drugStatus: "待確認", mdtDay: "", flow: "待摸底", memo: "" };
+    const hDocs = docs.filter(d => d.hosp === h.id);
+    const surgNames = hDocs.filter(d => d.dept === "surg").map(d => (d.star ? "★" : "") + d.name).join("、");
+    const oncNames = hDocs.filter(d => d.dept === "onc").map(d => (d.star ? "★" : "") + d.name).join("、");
+    html += `<div class="hosp-card">
+      <div class="hosp-top">
+        <div>
+          <span class="b-route ${h.route}">${h.routeLabel}｜代碼 ${h.code}</span>
+          <div class="hosp-title">${h.name}</div>
+        </div>
+        <span class="tier-pill tier-${h.tier}">${h.tierLabel}</span>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-lbl">國健署全癌年申報數</div><div class="kpi-val">${h.allCancer}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">乳癌每年新診斷規模</div><div class="kpi-val" style="color:var(--brand2)">${h.bcEst}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">病友會 / 專屬基金會</div><div class="kpi-val" style="font-size:0.78rem">${h.groupName}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">個管師窗口（點擊可撥號）</div><div class="kpi-val" style="font-size:0.78rem">${h.caseMgr} <a href="tel:${h.tel}" style="color:var(--west);text-decoration:none">📞${h.tel}</a></div></div>
+      </div>
+
+      <div style="font-size:0.78rem;background:#F8FAFC;padding:7px 9px;border-radius:8px;margin-top:6px">
+        <div><b>🏥 院方設備與認證亮點：</b>${h.equip}</div>
+        <div style="margin-top:4px"><b>🩷 開乳癌外科：</b>${surgNames}</div>
+        <div style="margin-top:2px"><b>💜 血液腫瘤科：</b>${oncNames}</div>
+      </div>
+
+      <div class="strat-sec">
+        <h4>🎯 2027 省力破冰 ＆ eBC 作戰策略</h4>
+        <ul class="strat-ul">${h.strategy.map(s => `<li>${s}</li>`).join("")}</ul>
+      </div>
+
+      <div class="intel-form">
+        <h5>📝 院內實況摸底紀錄（自動存於手機）</h5>
+        <div class="intel-grid">
+          <div>
+            <label>Kisqali 院內進藥狀態</label>
+            <select onchange="saveHospIntel('${h.id}','drugStatus',this.value)">
+              ${["待確認","已正式常備進藥","專案臨採中","準備提藥委會"].map(o => `<option ${intel.drugStatus===o?'selected':''}>${o}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label>早期 eBC 處方流向</label>
+            <select onchange="saveHospIntel('${h.id}','flow',this.value)">
+              ${["待摸底","乳外開刀後自己開藥","乳外多轉介給血腫開","雙科皆自己開"].map(o => `<option ${intel.flow===o?'selected':''}>${o}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div class="intel-full">
+          <label>乳癌多專科會議（MDT）時間 ＆ 個管師備忘</label>
+          <input type="text" value="${escapeAttr(intel.mdtDay || '')}" placeholder="例如：雙週三中午 12:30 會議室 / 個管師 LINE 已加..." onchange="saveHospIntel('${h.id}','mdtDay',this.value)">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="act-btn act-primary" onclick="openNhiSystem('${h.id}')">🩺 開啟${h.short}審查系統</button>
+        <button class="act-btn act-line" onclick="shareHospNhi('${h.id}','${h.short}')">📤 LINE 傳給個管師</button>
+        <a class="act-btn act-out" href="${h.regUrl}" target="_blank" rel="noopener">🌐 官網即時門診表</a>
+      </div>
+    </div>`;
+  }
+  box.innerHTML = html;
+}
+
+function saveHospIntel(hId, field, val) {
+  if (!state.hospIntel[hId]) state.hospIntel[hId] = {};
+  state.hospIntel[hId][field] = val;
+  saveState();
+}
+
+// Checklist
+function renderChecklist() {
+  const box = document.getElementById("chkListContainer");
+  let doneCnt = 0;
+  let html = "";
+  DEFAULT_CHECKS.forEach((txt, idx) => {
+    const checked = !!state.checks[idx];
+    if (checked) doneCnt++;
+    html += `<label class="chk-item ${checked ? 'done' : ''}">
+      <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleCheck(${idx}, this.checked)">
+      <span>${txt}</span>
+    </label>`;
+  });
+  box.innerHTML = html;
+  document.getElementById("chkCountBadge").textContent = `${doneCnt} / ${DEFAULT_CHECKS.length} 已完成`;
+  document.getElementById("chkProgFill").style.width = `${Math.round((doneCnt / DEFAULT_CHECKS.length) * 100)}%`;
+}
+function toggleCheck(idx, val) {
+  state.checks[idx] = val;
+  saveState();
+  renderChecklist();
+}
+
+// Doctor Edit Modal
+function openDocModal(docId) {
+  editingDocId = docId;
+  const doc = getDoctors().find(d => d.id === docId);
+  if (!doc) return;
+  const h = getHosp(doc.hosp);
+  document.getElementById("mDocTitle").textContent = `${h.short}｜${doc.name} 醫師`;
+  document.getElementById("mDocSub").textContent = doc.role;
+  document.getElementById("mStarChk").checked = !!doc.star;
+  document.getElementById("mDocNote").value = doc.customNote || "";
+
+  let g = `<div class="hd"></div><div class="hd">一</div><div class="hd">二</div><div class="hd">三</div><div class="hd">四</div><div class="hd">五</div>`;
+  for (const sl of SLOTS) {
+    g += `<div class="hd" style="align-self:center">${sl.label}</div>`;
+    for (let d = 1; d <= 5; d++) {
+      const code = `${d}-${sl.key}`;
+      const on = doc.shifts.includes(code);
+      g += `<div class="slot-tog ${on ? 'on' : ''}" data-code="${code}" onclick="this.classList.toggle('on')">${DAYS[d].replace('週','')}${sl.label.replace('診','')}</div>`;
+    }
+  }
+  document.getElementById("mShiftGrid").innerHTML = g;
+  document.getElementById("editModal").classList.add("show");
+}
+function closeDocModal() {
+  document.getElementById("editModal").classList.remove("show");
+  editingDocId = null;
+}
+function saveDocModal() {
+  if (!editingDocId) return;
+  const shifts = [];
+  document.querySelectorAll("#mShiftGrid .slot-tog.on").forEach(el => shifts.push(el.dataset.code));
+  state.docOverrides[editingDocId] = {
+    star: document.getElementById("mStarChk").checked,
+    shifts,
+    customNote: document.getElementById("mDocNote").value.trim()
+  };
+  saveState();
+  closeDocModal();
+  renderClinicTab();
+  renderHospCards();
+}
+
+// NHI Pre-review helper links
+function openNhiSystem(hId) {
+  const url = hId ? `${NHI_BASE_URL}?hosp=${encodeURIComponent(hId)}` : NHI_BASE_URL;
+  window.open(url, "_blank");
+}
+function shareHospNhi(hId, shortName) {
+  const url = `${NHI_BASE_URL}?hosp=${encodeURIComponent(hId)}`;
+  const text = `【${shortName}專屬｜Kisqali (擊癌利) 115/12/1 新制全民健保事前審查智慧輔助系統】\n點開已自動帶入貴院醫事機構代碼與科別醫師名單，可直接檢核條件並產出送審文字：\n👉 ${url}`;
+  window.open(`https://line.me/R/msg/text/?${encodeURIComponent(text)}`, "_blank");
+}
+
+function exportBackup() {
+  const docs = getDoctors().filter(d => d.customNote);
+  let lines = ["【2027 六院作戰儀表板 備忘匯出】"];
+  HOSPITALS.forEach(h => {
+    const i = state.hospIntel[h.id];
+    if (i) lines.push(`• ${h.short}：進藥=${i.drugStatus||'待確認'}｜eBC流向=${i.flow||'待摸底'}｜MDT/備忘=${i.mdtDay||'-'}`);
+  });
+  docs.forEach(d => lines.push(`• ${getHosp(d.hosp).short} ${d.name}：${d.customNote}`));
+  const out = lines.join("\n");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(out).then(() => alert("✅ 已複製所有手機摸底備忘到剪貼簿！可貼到 LINE Keep 筆記保存。"));
+  } else {
+    prompt("請複製以下備份內容：", out);
+  }
+}
+function resetAllCustom() {
+  if (confirm("確定要重設所有自行修改的門診時段與打勾紀錄嗎？")) {
+    localStorage.removeItem(LS_KEY);
+    state = { docOverrides: {}, hospIntel: {}, checks: {} };
+    renderClinicTab(); renderHospCards(); renderChecklist();
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escapeAttr(s) { return escapeHtml(s); }
+
+// Init
+renderClinicTab();
+renderHospCards();
+renderChecklist();
+</script>
+</body>
+</html>
