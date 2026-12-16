@@ -2,6 +2,9 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -453,7 +456,10 @@
       <h1>🚀 2027 六院門診＆分區作戰儀表板</h1>
       <div class="hero-sub">新北西線（輔大·部北·恩主公）＋ 宜蘭線（博愛·陽大·聖母）</div>
     </div>
-    <button class="hero-btn" onclick="openNhiSystem('')">🩺 審查小幫手</button>
+    <div style="display:flex;gap:5px;flex:none">
+      <button class="hero-btn" onclick="forceCloudRefresh()" title="同步最新雲端版本">🔄 更新</button>
+      <button class="hero-btn" onclick="openNhiSystem('')">🩺 審查</button>
+    </div>
   </div>
 </div>
 
@@ -1265,6 +1271,10 @@ function saveDocModal() {
 }
 
 // NHI Pre-review helper links
+function forceCloudRefresh() {
+  const cleanUrl = window.location.href.split("#")[0].split("?")[0];
+  window.location.replace(`${cleanUrl}?v=${Date.now()}`);
+}
 function openNhiSystem(hId) {
   const url = hId ? `${NHI_BASE_URL}?hosp=${encodeURIComponent(hId)}` : NHI_BASE_URL;
   window.open(url, "_blank");
