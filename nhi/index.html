@@ -264,9 +264,21 @@
                     <div class="mb-2">
                         <label class="form-label text-muted small mb-1 fw-bold">1. 選擇責任醫院：</label>
                         <select id="selHospital" class="form-select form-select-sm" onchange="onHospitalChange()">
-                            <option value="chang_gung" selected>基隆長庚紀念醫院及其情人湖院區 (代碼：1111060015)</option>
-                            <option value="tsgh">三軍總醫院附設民眾診療服務處 (內湖/汀州) (代碼：0501110514)</option>
-                            <option value="cgh_xizhi">國泰醫療財團法人汐止國泰綜合醫院 (代碼：1131110516)</option>
+                            <optgroup label="📍 2027 新北院區（輔大／部立臺北／恩主公）">
+                                <option value="fju">天主教輔仁大學附設醫院 (代碼：1331160010)</option>
+                                <option value="tph">衛生福利部臺北醫院 (代碼：0131060029)</option>
+                                <option value="eck">行天宮醫療志業醫療財團法人恩主公醫院 (代碼：1131090019)</option>
+                            </optgroup>
+                            <optgroup label="📍 2027 宜蘭院區（博愛／陽明交大／聖母）">
+                                <option value="pohai">醫療財團法人羅許基金會羅東博愛醫院 (代碼：1134020019)</option>
+                                <option value="nycu">國立陽明交通大學附設醫院 (代碼：0434010518)</option>
+                                <option value="smh">天主教靈醫會醫療財團法人羅東聖母醫院 (代碼：1134020028)</option>
+                            </optgroup>
+                            <optgroup label="🏥 基長／三總／汐止國泰院區">
+                                <option value="chang_gung" selected>基隆長庚紀念醫院及其情人湖院區 (代碼：1111060015)</option>
+                                <option value="tsgh">三軍總醫院附設民眾診療服務處 (內湖/汀州) (代碼：0501110514)</option>
+                                <option value="cgh_xizhi">國泰醫療財團法人汐止國泰綜合醫院 (代碼：1131110516)</option>
+                            </optgroup>
                         </select>
                     </div>
 
@@ -1327,6 +1339,144 @@ ER: positive (85%), PR: positive (70%), HER2: negative (1+)..."></textarea>
                     code: "B024345248",
                     brand: "台灣阿斯特捷利康股份有限公司"
                 }
+            },
+            fju: {
+                name: "天主教輔仁大學附設醫院",
+                code: "1331160010",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "塗昭江 醫師", "林水龍 醫師", "劉書宇 醫師", "林聖傑 醫師", "黃實宏 醫師", "黃家偉 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "羅若玲 醫師", "蕭福慶 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
+            },
+            tph: {
+                name: "衛生福利部臺北醫院",
+                code: "0131060029",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "范昌漢 醫師", "黃善鴻 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "陳建銘 醫師", "蔡承志 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
+            },
+            eck: {
+                name: "行天宮醫療志業醫療財團法人恩主公醫院",
+                code: "1131090019",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "黃星華 醫師", "陳仁浩 醫師", "吳東琰 醫師", "劉曉東 醫師", "陳彥嘉 醫師", "吳志雄 醫師", "黃柏榮 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "張首義 醫師", "賴峻毅 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
+            },
+            pohai: {
+                name: "醫療財團法人羅許基金會羅東博愛醫院",
+                code: "1134020019",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "葉顯堂 醫師", "覃紹殷 醫師", "柴康莊 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "曾思文 醫師", "林育靖 醫師", "陳冠宇 醫師", "游介宇 醫師", "黃彥閔 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
+            },
+            nycu: {
+                name: "國立陽明交通大學附設醫院",
+                code: "0434010518",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "陳慶耀 醫師", "韓馨如 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "高昀婕 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
+            },
+            smh: {
+                name: "天主教靈醫會醫療財團法人羅東聖母醫院",
+                code: "1134020028",
+                depts: {
+                    breast_surg: {
+                        name: "乳房外科 / 一般外科",
+                        doctors: [
+                            "蘇厚有 醫師", "吳瑞騰 醫師", "范揚欣 醫師", "洪健齡 醫師", "熊秉冬 醫師", "盧乃寬 醫師", "謝茂志 醫師", "周桔源 醫師"
+                        ]
+                    },
+                    hem_onc: {
+                        name: "血液腫瘤科 / 腫瘤內科",
+                        doctors: [
+                            "賴建宏 醫師", "林家義 醫師", "蔡孟宜 醫師", "徐會棋 醫師"
+                        ]
+                    }
+                },
+                defaultFulvestrant: {
+                    name: "法洛德注射液 250毫克 (Faslodex)",
+                    code: "B024345248",
+                    brand: "台灣阿斯特捷利康股份有限公司"
+                }
             }
         };
 
@@ -2309,47 +2459,45 @@ ER: positive (85%), PR: positive (70%), HER2: negative (1+)..."></textarea>
             document.getElementById("spokenConfidence").className = "badge bg-primary";
             document.getElementById("spokenConfidence").textContent = "辨識完成";
 
-            // Detect spoken hospital or doctor
-            if (/汐止國泰|國泰醫院|汐止/i.test(raw)) {
-                const selHosp = document.getElementById("selHospital");
-                if (selHosp && selHosp.value !== "cgh_xizhi") {
-                    selHosp.value = "cgh_xizhi";
-                    onHospitalChange();
+            // Detect spoken hospital or doctor (across all 2026 & 2027 hospitals)
+            const spokenHospRules = [
+                { key: "fju", re: /輔大|輔仁大學/i },
+                { key: "tph", re: /臺北醫院|台北醫院|部北|部立台北|部立臺北/i },
+                { key: "eck", re: /恩主公|三峽/i },
+                { key: "pohai", re: /博愛|羅東博愛/i },
+                { key: "nycu", re: /陽明交大|陽大/i },
+                { key: "smh", re: /聖母|羅東聖母/i },
+                { key: "chang_gung", re: /基隆長庚|長庚|情人湖/i },
+                { key: "cgh_xizhi", re: /汐止國泰|國泰醫院|汐止/i },
+                { key: "tsgh", re: /三總|三軍總醫院/i }
+            ];
+            for (const rule of spokenHospRules) {
+                if (rule.re.test(raw)) {
+                    const selHosp = document.getElementById("selHospital");
+                    if (selHosp && selHosp.value !== rule.key) {
+                        selHosp.value = rule.key;
+                        onHospitalChange();
+                    }
+                    break;
                 }
             }
-            if (/施盈逸|施瑩逸|施醫師/i.test(raw)) {
-                const selHosp = document.getElementById("selHospital");
-                const selDept = document.getElementById("selDept");
-                const selDoc = document.getElementById("selDoctor");
-                if (selHosp) selHosp.value = "cgh_xizhi";
-                if (selDept) selDept.value = "hem_onc";
-                onDeptChange();
-                if (selDoc) { selDoc.value = "施盈逸"; onDoctorChange(); }
-            }
-
-            if (/三總|三軍總醫院/i.test(raw)) {
-                const selHosp = document.getElementById("selHospital");
-                if (selHosp && selHosp.value !== "tsgh") {
-                    selHosp.value = "tsgh";
-                    onHospitalChange();
+            outerDocLoop:
+            for (const [hKey, hObj] of Object.entries(HOSPITAL_DATA)) {
+                for (const [dKey, dObj] of Object.entries(hObj.depts)) {
+                    for (const fullDoc of dObj.doctors) {
+                        const cleanName = fullDoc.replace(" 醫師", "").trim();
+                        if (cleanName.length >= 2 && raw.includes(cleanName)) {
+                            const selHosp = document.getElementById("selHospital");
+                            const selDept = document.getElementById("selDept");
+                            const selDoc = document.getElementById("selDoctor");
+                            if (selHosp) selHosp.value = hKey;
+                            if (selDept) selDept.value = dKey;
+                            onDeptChange();
+                            if (selDoc) { selDoc.value = cleanName; onDoctorChange(); }
+                            break outerDocLoop;
+                        }
+                    }
                 }
-            }
-            if (/余宗穎|余醫師/i.test(raw)) {
-                const selHosp = document.getElementById("selHospital");
-                const selDept = document.getElementById("selDept");
-                const selDoc = document.getElementById("selDoctor");
-                if (selHosp) selHosp.value = "tsgh";
-                if (selDept) selDept.value = "hem_onc";
-                onDeptChange();
-                if (selDoc) { selDoc.value = "余宗穎"; onDoctorChange(); }
-            } else if (/劉韋農|劉醫師/i.test(raw)) {
-                const selHosp = document.getElementById("selHospital");
-                const selDept = document.getElementById("selDept");
-                const selDoc = document.getElementById("selDoctor");
-                if (selHosp) selHosp.value = "tsgh";
-                if (selDept) selDept.value = "hem_onc";
-                onDeptChange();
-                if (selDoc) { selDoc.value = "劉韋農"; onDoctorChange(); }
             }
 
             // Detect spoken patient name or ID if doctor mentions it
@@ -3346,7 +3494,17 @@ ${raw}`;
             }
         }
 
-        // Initialize on load
+        // Initialize on load (supports ?hosp=fju|tph|eck|pohai|nycu|smh|chang_gung|tsgh|cgh_xizhi)
+        (function applyUrlHospital() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const qHosp = params.get("hosp");
+                if (qHosp && HOSPITAL_DATA[qHosp]) {
+                    const sel = document.getElementById("selHospital");
+                    if (sel) sel.value = qHosp;
+                }
+            } catch (e) {}
+        })();
         populateDoctors();
         onDoctorChange();
         renderPreview();
@@ -3354,10 +3512,11 @@ ${raw}`;
 
         // ==================== 手機主畫面分享功能 (LINE 傳送與複製網址) ====================
         function getNhiShareUrl() {
-            if (window.location.protocol.startsWith('http')) {
-                return window.location.href.split('#')[0].split('?')[0];
-            }
-            return 'https://sandyhuang0225-boop.github.io/sandy-Line-bot/nhi/';
+            const hKey = document.getElementById("selHospital")?.value || "";
+            const base = window.location.protocol.startsWith('http')
+                ? window.location.href.split('#')[0].split('?')[0]
+                : 'https://sandyhuang0225-boop.github.io/sandy-Line-bot/nhi_demo.html';
+            return (hKey && hKey !== 'chang_gung') ? `${base}?hosp=${encodeURIComponent(hKey)}` : base;
         }
 
         function shareNhiToLine() {
