@@ -1168,7 +1168,10 @@ function renderHospCards() {
       </div>
 
       <div class="intel-form">
-        <h5>📝 院內實況摸底紀錄（自動存於手機）</h5>
+        <h5 style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px">
+          <span>📝 院內實況摸底紀錄 <span id="saveTag_${h.id}" style="color:#059669;font-weight:800;font-size:0.72rem">（僅存於妳手機）</span></span>
+          <button class="chip" style="font-size:0.68rem;padding:2px 8px" onclick="exportBackup()">📋 複製全部筆記貼給小A</button>
+        </h5>
         <div class="intel-grid">
           <div>
             <label>Kisqali 院內進藥狀態</label>
@@ -1184,8 +1187,8 @@ function renderHospCards() {
           </div>
         </div>
         <div class="intel-full">
-          <label>乳癌多專科會議（MDT）時間 ＆ 個管師備忘</label>
-          <input type="text" value="${escapeAttr(intel.mdtDay || '')}" placeholder="例如：雙週三中午 12:30 會議室 / 個管師 LINE 已加..." onchange="saveHospIntel('${h.id}','mdtDay',this.value)">
+          <label>乳癌多專科會議（MDT）時間 ＆ 交接備忘（可長篇語音輸入，自動放大存檔）</label>
+          <textarea rows="3" style="line-height:1.45;font-size:0.84rem;padding:7px 9px;resize:vertical" placeholder="點此直接用手機鍵盤語音講話紀錄，例如：每雙週三中午 12:30 乳癌團隊會議、塗主任習慣..." oninput="autoGrowAndSaveIntel(this,'${h.id}','mdtDay')">${escapeHtml(intel.mdtDay || '')}</textarea>
         </div>
       </div>
 
@@ -1203,6 +1206,13 @@ function saveHospIntel(hId, field, val) {
   if (!state.hospIntel[hId]) state.hospIntel[hId] = {};
   state.hospIntel[hId][field] = val;
   saveState();
+  const tag = document.getElementById("saveTag_" + hId);
+  if (tag) tag.textContent = "✅ 已自動存入手機";
+}
+function autoGrowAndSaveIntel(el, hId, field) {
+  el.style.height = "auto";
+  el.style.height = Math.max(68, el.scrollHeight) + "px";
+  saveHospIntel(hId, field, el.value);
 }
 
 // Checklist
